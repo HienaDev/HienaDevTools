@@ -196,7 +196,7 @@ namespace HienaDev.DevTools
 
         // ================================================================ shader maker
 
-        [SerializeField] Texture2D m_ShBase, m_ShFlow, m_ShSecond; [SerializeField] int m_ShBlend; [SerializeField] string m_ShState;
+        [SerializeField] Texture2D m_ShBase, m_ShFlow, m_ShSecond; [SerializeField] int m_ShBlend; [SerializeField] string m_ShState; [SerializeField] Material m_ShSaved; [SerializeField] bool m_ShLive = true;
         Material ShMat()
         {
             if (m_ShMat) return m_ShMat; var sh = Shader.Find("HienaDev/Moving"); if (!sh) return null; m_ShMat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
@@ -248,6 +248,10 @@ namespace HienaDev.DevTools
         void ShaderGUI()
         {
             var m = ShMat(); if (!m) { GUILayout.Label("The HienaDev/Moving shader is missing: reimport the Texture Studio sample.", m_Hint); return; }
+            GUILayout.Label("EDITING", m_Head);
+            { var sm = (Material)EditorGUILayout.ObjectField(new GUIContent("Saved material", "Drop a HienaDev/Moving material here to keep editing it: changes go straight into it (with Live on), or when you press Update"), m_ShSaved, typeof(Material), false); if (sm != m_ShSaved) { if (sm && sm.shader != m.shader) EditorUtility.DisplayDialog("Shader maker", sm.name + " doesn't use HienaDev/Moving.", "OK"); else { m_ShSaved = sm; if (sm) LoadSaved(m, sm); } } }
+            if (m_ShSaved) { m_ShLive = EditorGUILayout.ToggleLeft(new GUIContent(" Live: every change goes into " + m_ShSaved.name, "Off: only when you press Update"), m_ShLive); }
+            else GUILayout.Label("A new material (save it below, then it stays linked here).", m_Hint);
             GUILayout.Label("START FROM", m_Head); int pi = GUILayout.SelectionGrid(-1, PresetNames, 2, EditorStyles.miniButton); if (pi >= 0) { Undo.RecordObject(this, "Shader preset"); Preset(m, pi); }
             GUILayout.Space(4); GUILayout.Label("TEXTURES", m_Head);
             var b = (Texture2D)EditorGUILayout.ObjectField(new GUIContent("Texture", "Empty: the texture on the Edit page"), m_ShBase, typeof(Texture2D), false, GUILayout.Height(18)); if (b != m_ShBase) m_ShBase = b;
@@ -257,7 +261,7 @@ namespace HienaDev.DevTools
             if (!m.IsKeywordEnabled("_UNLIT")) { MapField(m, "_BumpMap", "Normal map", "Bumps for the light"); if (m.GetTexture("_BumpMap")) Sl(m, "_BumpScale", "Normal strength", 0, 3); MapField(m, "_MetallicGlossMap", "Metallic map", "Metallic in red, smoothness in alpha (like URP's Lit)"); if (!m.GetTexture("_MetallicGlossMap")) Sl(m, "_Metallic", "Metallic", 0, 1); Sl(m, "_Smoothness", "Smoothness", 0, 1); }
             { bool em = m.IsKeywordEnabled("_EMISSION"); bool ne = EditorGUILayout.Toggle(new GUIContent("Emission", "Gives light: the glow map times the glow colour"), em); if (ne != em) { if (ne) m.EnableKeyword("_EMISSION"); else m.DisableKeyword("_EMISSION"); m.SetFloat("_UseEmission", ne ? 1 : 0); } if (ne) { MapField(m, "_EmissionMap", "Glow map", "White glows (empty: all of it)"); Col(m, "_EmissionColor", "Glow colour", true); } }
             HienaMovingGUI.Sync(m);
-            GUILayout.Label("Drawn as", m_Hint); int nb = GUILayout.SelectionGrid(m_ShBlend, Blends, 2, EditorStyles.miniButton); if (nb != m_ShBlend) { m_ShBlend = nb; Blend(m, nb); }
+            GUILayout.Label("Drawn as", m_Hint); if (m_ShBlend == 2) Sl(m, "_DarkClear", "Black is see-through", 0, 1); int nb = GUILayout.SelectionGrid(m_ShBlend, Blends, 2, EditorStyles.miniButton); if (nb != m_ShBlend) { m_ShBlend = nb; Blend(m, nb); }
             GUILayout.Space(4); GUILayout.Label("EFFECTS (switch any on)", m_Head);
             foreach (var f in ShFx)
             {
@@ -273,7 +277,7 @@ namespace HienaDev.DevTools
                     case "_HOLO": Col(m, "_HoloColor", "Colour", true); Sl(m, "_HoloLines", "Lines", 1, 200); Sl(m, "_HoloSpeed", "Line speed", -5, 5); Sl(m, "_HoloFlicker", "Flicker", 0, 1); break;
                     case "_TURN":
                         { bool rep = m.GetFloat("_TurnRepeat") > 0.5f; bool nr = EditorGUILayout.Toggle(new GUIContent("Repeat outside", "Off: the corners that come into view when it turns are empty. On: the texture repeats there"), rep); if (nr != rep) m.SetFloat("_TurnRepeat", nr ? 1 : 0); }
-                        Sl(m, "_Turn", "Turned", 0, 1); Sl(m, "_TurnTrail", "Trail (0 off)", 0, 1); if (m.GetFloat("_TurnTrail") > 0) Sl(m, "_TurnTrailFade", "Trail fade", 0.3f, 6); Sl(m, "_TurnSpeed", "Spin by itself", -3, 3); Sl(m, "_TurnScale", "Size", 0.1f, 4); V2(m, "_TurnSlide", "Slide", 0, 1, -1, 1); V2(m, "_TurnPivot", "Turn round", 0, 1, 0, 1); break;
+                        Sl(m, "_Turn", "Turned", 0, 1); Sl(m, "_TurnTrail", "Trail (0 off)", 0, 1); if (m.GetFloat("_TurnTrail") > 0) { Sl(m, "_TurnTrailFade", "Trail fade", 0.3f, 6); Sl(m, "_TurnTrailStrength", "Trail strength", 0, 2); bool tg = m.GetFloat("_TurnTrailGlow") > 0.5f; bool ng = EditorGUILayout.Toggle(new GUIContent("Trail on the glow too", "The emission (glow) map leaves a trail as well"), tg); if (ng != tg) m.SetFloat("_TurnTrailGlow", ng ? 1 : 0); } Sl(m, "_TurnSpeed", "Spin by itself", -3, 3); Sl(m, "_TurnScale", "Size", 0.1f, 4); V2(m, "_TurnSlide", "Slide", 0, 1, -1, 1); V2(m, "_TurnPivot", "Turn round", 0, 1, 0, 1); break;
                     case "_FILL":
                         Sl(m, "_Fill", "Filled", 0, 1); { int fm = Mathf.RoundToInt(m.GetFloat("_FillMode")); int nf = GUILayout.Toolbar(fm, new[] { "\u2192", "\u2191", "Clock", "Out" }, EditorStyles.miniButton); if (nf != fm) m.SetFloat("_FillMode", nf); }
                         bool bw = m.GetFloat("_FillBackwards") > 0.5f; bool nbw = EditorGUILayout.Toggle("Backwards", bw); if (nbw != bw) m.SetFloat("_FillBackwards", nbw ? 1 : 0);
@@ -304,12 +308,14 @@ namespace HienaDev.DevTools
                 }
                 EditorGUI.indentLevel--;
             }
-            GUILayout.Space(6); GUILayout.Label("SAVE", m_Head); m_ShName = EditorGUILayout.TextField("Name", m_ShName);
+            GUILayout.Space(6); GUILayout.Label("SAVE", m_Head);
+            if (m_ShSaved) { var ob = GUI.backgroundColor; GUI.backgroundColor = Accent; if (GUILayout.Button(new GUIContent("Update " + m_ShSaved.name, "Puts what you see into the saved material (and saves its texture again if it's the one you're editing)"), GUILayout.Height(28))) UpdateSaved(m, true); GUI.backgroundColor = ob; if (GUILayout.Button("Unlink (make new ones from here)", EditorStyles.miniButton)) m_ShSaved = null; GUILayout.Space(4); }
+            m_ShName = EditorGUILayout.TextField("Name", m_ShName);
             var old = GUI.backgroundColor; GUI.backgroundColor = Accent; if (GUILayout.Button(new GUIContent("Save the material", "In Assets/Textures/Moving, with the texture you see (saved next to it if it's the one you're editing): drag it onto anything. In the Scene view, turn on Always Refresh to see it move"), GUILayout.Height(28))) SaveShaderMaterial(m); GUI.backgroundColor = old;
             GUILayout.BeginHorizontal(); if (GUILayout.Button(new GUIContent("Save only the texture", "Bakes what you see into a PNG (no material): no lights, at this moment of the animation. In Assets/Textures/Moving"), GUILayout.Height(22))) SaveShaderTexture(m);
             m_ShBakeSize = EditorGUILayout.IntPopup(m_ShBakeSize, new[] { "256", "512", "1024", "2048" }, new[] { 256, 512, 1024, 2048 }, GUILayout.Width(60)); GUILayout.EndHorizontal();
             GUILayout.Label("In the Scene view, switch on Always Refresh (the effects menu at the top) to see materials move while you're not playing.", m_Hint);
-            m_ShState = JsonUtility.ToJson(ShState.From(m));
+            m_ShState = JsonUtility.ToJson(ShState.From(m)); if (m_ShSaved && m_ShLive && GUI.changed) UpdateSaved(m, false);
         }
         /// <summary>Bakes the shader's look (flat on a square, no lights, at this moment) into a PNG. Rendered over black and over white to get the see-through parts right.</summary>
         void SaveShaderTexture(Material m)
@@ -370,9 +376,27 @@ namespace HienaDev.DevTools
                 if (full && temp) { var px = Pixels.Read(full); DestroyImmediate(full); full = Pixels.SaveAt(px, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + " texture.png"), m_Source, false, false, px.c.Any(c => c.a < 0.99f)); }
                 if (full) { mm.SetTexture("_BaseMap", full); if (!m_ShSecond) mm.SetTexture("_DetailMap", full); } HienaMovingGUI.Sync(mm);
                 foreach (var p in mm.GetTexturePropertyNames()) { var t = mm.GetTexture(p); if (t && !AssetDatabase.Contains(t)) mm.SetTexture(p, null); } // nothing that only lives in this window
-                AssetDatabase.CreateAsset(mm, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + ".mat")); AssetDatabase.SaveAssets(); EditorGUIUtility.PingObject(mm); ShowNotification(new GUIContent("Saved " + name + (full && temp ? " and its texture" : "")));
+                m_ShSaved = mm; AssetDatabase.CreateAsset(mm, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + ".mat")); AssetDatabase.SaveAssets(); EditorGUIUtility.PingObject(mm); ShowNotification(new GUIContent("Saved " + name + (full && temp ? " and its texture" : "")));
             }
             finally { EditorUtility.ClearProgressBar(); }
+        }
+        /// <summary>Puts the maker's material into the saved one. Its own textures stay unless you picked others; with full, a texture
+        /// that only lives in this window is saved too (over the one saved before, if it made one).</summary>
+        void UpdateSaved(Material m, bool full)
+        {
+            var sm = m_ShSaved; if (!sm) return; Undo.RecordObject(sm, "Update material"); var keep = sm.GetTexturePropertyNames().ToDictionary(n => n, n => sm.GetTexture(n));
+            sm.shader = m.shader; foreach (var f in ShFx) if (m.HasProperty(f.prop)) m.SetFloat(f.prop, m.IsKeywordEnabled(f.kw) ? 1 : 0); sm.CopyPropertiesFromMaterial(m); sm.shaderKeywords = m.shaderKeywords; sm.renderQueue = m.renderQueue; sm.SetOverrideTag("RenderType", m.GetTag("RenderType", false, "Opaque")); sm.SetShaderPassEnabled("ShadowCaster", m.GetShaderPassEnabled("ShadowCaster"));
+            sm.SetFloat("_HmUseTime", 0); ApplyTextures(sm);
+            if (full) { var t = FullBase(sm, out bool temp); if (t && temp) { var old = keep.TryGetValue("_BaseMap", out var ob) ? ob as Texture2D : null; var op = old ? AssetDatabase.GetAssetPath(old) : ""; var px = Pixels.Read(t); DestroyImmediate(t); var path = op.EndsWith(" texture.png") ? op : AssetDatabase.GenerateUniqueAssetPath(System.IO.Path.GetDirectoryName(AssetDatabase.GetAssetPath(sm)).Replace('\\', '/') + "/" + sm.name + " texture.png"); t = Pixels.SaveAt(px, path, m_Source, false, false, px.c.Any(c => c.a < 0.99f)); sm.SetTexture("_BaseMap", t); if (!m_ShSecond) sm.SetTexture("_DetailMap", t); } }
+            foreach (var n in sm.GetTexturePropertyNames()) { var t = sm.GetTexture(n); if (t && !AssetDatabase.Contains(t)) sm.SetTexture(n, keep.TryGetValue(n, out var k) ? k : null); } // what only lives in this window: keep the saved one's
+            HienaMovingGUI.Sync(sm); EditorUtility.SetDirty(sm); if (full) { AssetDatabase.SaveAssets(); ShowNotification(new GUIContent("Updated " + sm.name)); }
+        }
+        /// <summary>Opens a saved material in the maker: its settings, effects and textures.</summary>
+        void LoadSaved(Material m, Material sm)
+        {
+            Undo.RecordObject(this, "Open material"); m.CopyPropertiesFromMaterial(sm); m.shaderKeywords = sm.shaderKeywords; foreach (var f in ShFx) if (m.HasProperty(f.prop)) m.SetFloat(f.prop, m.IsKeywordEnabled(f.kw) ? 1 : 0); // (switches and keywords agree) m.renderQueue = sm.renderQueue; m.SetOverrideTag("RenderType", sm.GetTag("RenderType", false, "Opaque"));
+            m_ShBase = sm.GetTexture("_BaseMap") as Texture2D; m_ShFlow = sm.GetTexture("_FlowMap") as Texture2D; var d = sm.GetTexture("_DetailMap") as Texture2D; m_ShSecond = d != m_ShBase ? d : null;
+            m_ShBlend = Mathf.RoundToInt(sm.GetFloat("_Surface")); m_ShName = sm.name; Repaint();
         }
         /// <summary>The material's main texture at full size: the asset itself, or (temp = true) a new texture made from the
         /// edited picture or the flipbook (the previews in this window are smaller).</summary>

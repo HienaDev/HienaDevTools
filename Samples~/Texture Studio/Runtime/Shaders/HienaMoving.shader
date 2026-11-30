@@ -8,6 +8,7 @@ Shader "HienaDev/Moving"
         _BaseMap ("Texture", 2D) = "white" {}
         _BaseColor ("Colour", Color) = (1,1,1,1)
         _Cutoff ("Cut-out", Range(0,1)) = 0.5
+        _DarkClear ("Black is see-through (0 off)", Range(0, 1)) = 0
         [Toggle(_UNLIT)] _Unlit ("Unlit", Float) = 0
         [NoScaleOffset] _BumpMap ("Normal map", 2D) = "bump" {}
         _BumpScale ("Normal strength", Float) = 1
@@ -84,6 +85,8 @@ Shader "HienaDev/Moving"
         [Toggle] _TurnRepeat ("Repeat outside", Float) = 0
         _TurnTrail ("Trail (part of a turn, 0 off)", Range(0, 1)) = 0
         _TurnTrailFade ("Trail fade", Range(0.3, 6)) = 1.5
+        _TurnTrailStrength ("Trail strength", Range(0, 2)) = 1
+        [Toggle] _TurnTrailGlow ("Trail on the glow too", Float) = 1
         [Toggle(_FILL)] _UseFill ("Fill (progress bar)", Float) = 0
         _Fill ("Filled", Range(0, 1)) = 0.6
         _FillMode ("How (0 left to right, 1 bottom to top, 2 round like a clock, 3 from the middle out)", Float) = 0

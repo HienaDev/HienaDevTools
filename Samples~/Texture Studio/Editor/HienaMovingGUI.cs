@@ -16,7 +16,7 @@ namespace HienaDev.DevTools
             { "_PULSE", new[] { "_PulseSpeed", "_PulseMin" } }, { "_DISSOLVE", new[] { "_Dissolve", "_DissolveScale", "_DissolveEdge", "_DissolveEdgeColor", "_DissolveLoop" } },
             { "_HOLO", new[] { "_HoloColor", "_HoloLines", "_HoloSpeed", "_HoloFlicker" } }, { "_WIND", new[] { "_Wind" } }, { "_WAVES", new[] { "_Waves" } }, { "_RIM", new[] { "_RimColor", "_RimPower" } },
             { "_TOON", new[] { "_ToonSteps" } }, { "_HUE", new[] { "_HueSpeed" } }, { "_WOBBLE", new[] { "_Wobble", "_WobbleCrunch", "_WobbleWrap" } }, { "_BILLBOARD", new string[0] },
-            { "_TURN", new[] { "_Turn", "_TurnSpeed", "_TurnScale", "_TurnSlide", "_TurnPivot", "_TurnRepeat", "_TurnTrail", "_TurnTrailFade" } },
+            { "_TURN", new[] { "_Turn", "_TurnSpeed", "_TurnScale", "_TurnSlide", "_TurnPivot", "_TurnRepeat", "_TurnTrail", "_TurnTrailFade", "_TurnTrailStrength", "_TurnTrailGlow" } },
             { "_FILL", new[] { "_Fill", "_FillMode", "_FillBackwards", "_FillSoft", "_FillEdgeColor", "_FillEmpty" } },
             { "_RADAR", new[] { "_RadarColor", "_RadarSpeed", "_RadarTrail", "_RadarLine", "_PingMap", "_PingColor", "_PingFade" } },
             { "_FLAG", new[] { "_Flag", "_FlagShade" } },
@@ -35,7 +35,7 @@ namespace HienaDev.DevTools
             EditorGUILayout.LabelField("SURFACE", head);
             int surf = Mathf.RoundToInt(m.GetFloat("_Surface")); EditorGUI.BeginChangeCheck(); surf = EditorGUILayout.Popup(new GUIContent("Drawn as", "Solid, cut-out (hard holes), see-through (transparent), or glow (adds light)"), surf, Surfaces);
             if (EditorGUI.EndChangeCheck()) foreach (Material t in ed.targets) { Undo.RecordObject(t, "Surface"); TextureStudioWindow.Blend(t, surf); }
-            if (surf == 1) Draw("_Cutoff", "Cut-out at");
+            if (surf == 1) Draw("_Cutoff", "Cut-out at"); if (surf == 2) Draw("_DarkClear", "Black is see-through");
             bool both = m.GetFloat("_Cull") < 0.5f; EditorGUI.BeginChangeCheck(); both = EditorGUILayout.Toggle(new GUIContent("Both sides", "Seen from behind too (leaves, cloth, glass)"), both); if (EditorGUI.EndChangeCheck()) foreach (Material t in ed.targets) { Undo.RecordObject(t, "Sides"); t.SetFloat("_Cull", both ? 0 : 2); }
             Draw("_Unlit", "Unlit (ignores lights)");
 

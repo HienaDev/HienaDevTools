@@ -6,7 +6,7 @@ sampler2D _BaseMap, _DetailMap, _FlowMap, _EmissionMap, _UpMap, _HighMap, _LowMa
 float4 _UpMap_ST, _HighMap_ST, _LowMap_ST, _UpColor, _HighColor, _LowColor;
 float _UseUp, _UseHigh, _UseLow, _UpAmount, _HighY, _LowY, _LayerBlend, _LayerNoise, _LayerNoiseSize, _UpOnlyAbove, _UpFromY;
 float4 _Flag; float _FlagShade;
-sampler2D _BumpMap, _MetallicGlossMap, _OcclusionMap; float _BumpScale, _Metallic, _Smoothness, _OcclusionStrength, _WobbleCrunch, _WobbleWrap, _TurnTrail, _TurnTrailFade; float4 _BaseMap_TexelSize;
+sampler2D _BumpMap, _MetallicGlossMap, _OcclusionMap; float _BumpScale, _Metallic, _Smoothness, _OcclusionStrength, _WobbleCrunch, _WobbleWrap, _TurnTrail, _TurnTrailFade, _TurnTrailStrength, _TurnTrailGlow, _DarkClear; float4 _BaseMap_TexelSize;
 float4 _TurnSlide, _TurnPivot, _FillEdgeColor, _FillEmpty; float _TurnRepeat, _Turn, _TurnSpeed, _TurnScale, _Fill, _FillMode, _FillSoft, _FillBackwards;
 sampler2D _PingMap; float4 _RadarColor, _PingColor; float _RadarSpeed, _RadarTrail, _RadarLine, _PingFade;
 float4 _BaseMap_ST, _DetailMap_ST, _BaseColor, _Scroll, _Grid, _EmissionColor, _DissolveEdgeColor, _HoloColor, _Wind, _Waves, _RimColor, _Wobble;
@@ -46,12 +46,13 @@ float3 HmBend(float3 p, float t)
 float2 HmTurnUV(float2 uv, float a, out float keep)
 {
     float cs = cos(a), sn = sin(a); float2 q = uv - _TurnPivot.xy; q = float2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) / max(0.001, _TurnScale); uv = q + _TurnPivot.xy - _TurnSlide.xy;
-    keep = 1; if (_TurnRepeat < 0.5) { float2 e = min(uv, 1 - uv); keep = saturate(min(e.x, e.y) * 400 + 0.5); } return uv;
+    keep = 1; if (_TurnRepeat < 0.5) { float2 e = min(uv, 1 - uv); keep = saturate(min(e.x, e.y) * 400 + 0.5); float2 hp = max(_BaseMap_TexelSize.xy, 1e-4) * 0.5; uv = clamp(uv, hp, 1 - hp); } // (clamped: the far edge never bleeds in as a dot)
+    return uv;
 }
 // the colour (and alpha) at a spot: every texture effect
 float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float fresnel, out float3 glow)
 {
-    float2 uv = uv0 * _BaseMap_ST.xy + _BaseMap_ST.zw; glow = 0; float turnKeep = 1; float2 uvTurnFrom = uv; float turnA = 0;
+    float2 uv = uv0 * _BaseMap_ST.xy + _BaseMap_ST.zw; glow = 0; float turnKeep = 1; float2 uvTurnFrom = uv; float turnA = 0; float3 trailGlow = 0;
     #if defined(_TURN)
         // turn round a point (by a progress value and/or spinning), grow or shrink, slide
         turnA = (_Turn + t * _TurnSpeed) * 6.28318; uv = HmTurnUV(uv, turnA, turnKeep);
@@ -86,11 +87,16 @@ float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float 
     #if defined(_TURN)
         if (_TurnTrail > 0.001)
         { // an afterimage: where it was a moment ago, fading (behind the way it spins)
-            float dirn = _TurnSpeed < 0 ? -1 : 1; float jit = HmHash(uv0 * 913.7); c *= turnKeep; turnKeep = 1; // (a little jitter between the copies, so many thin copies blend into one smooth trail)
-            [loop] for (int k = 1; k <= 32; k++) { float f = (k - jit) / 32.0; float kk; float2 tu = HmTurnUV(uvTurnFrom, turnA - dirn * _TurnTrail * 6.28318 * f, kk); float4 s = tex2D(_BaseMap, tu) * kk * pow(saturate(1 - f), _TurnTrailFade); c = max(c, s); }
+            float dirn = _TurnSpeed < 0 ? -1 : 1; float jit = frac(52.9829189 * frac(dot(floor(uv0 * 1024), float2(0.06711056, 0.00583715)))); c *= turnKeep; turnKeep = 1; // (a little jitter between the copies, so many thin copies blend into one smooth trail)
+            [loop] for (int k = 1; k <= 64; k++) { float f = (k - jit) / 64.0; float kk; float2 tu = HmTurnUV(uvTurnFrom, turnA - dirn * _TurnTrail * 6.28318 * f, kk); float w = kk * pow(saturate(1 - f), _TurnTrailFade) * _TurnTrailStrength; float4 s = tex2D(_BaseMap, tu) * w; c = max(c, s);
+                #if defined(_EMISSION) || defined(_PULSE)
+                    if (_TurnTrailGlow > 0.5) trailGlow = max(trailGlow, tex2D(_EmissionMap, tu).rgb * w);
+                #endif
+            }
         }
     #endif
     c *= _BaseColor; c *= turnKeep;
+    if (_DarkClear > 0.001) c.a *= saturate(max(c.r, max(c.g, c.b)) / _DarkClear); // black (and near it) becomes see-through
     #if defined(_RADAR)
         {
             // a line turning round the middle with a fading trail; blips light up as it passes and fade after
@@ -115,9 +121,9 @@ float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float 
         c.rgb = HmHue(c.rgb, t * _HueSpeed * 6.2832);
     #endif
     #if defined(_PULSE)
-        glow += tex2D(_EmissionMap, uv).rgb * _EmissionColor.rgb * lerp(_PulseMin, 1, 0.5 + 0.5 * sin(t * _PulseSpeed * 6.2832));
+        glow += max(tex2D(_EmissionMap, uv).rgb * turnKeep, trailGlow) * _EmissionColor.rgb * lerp(_PulseMin, 1, 0.5 + 0.5 * sin(t * _PulseSpeed * 6.2832));
     #elif defined(_EMISSION)
-        glow += tex2D(_EmissionMap, uv).rgb * _EmissionColor.rgb;
+        glow += max(tex2D(_EmissionMap, uv).rgb * turnKeep, trailGlow) * _EmissionColor.rgb;
     #endif
     #if defined(_DISSOLVE)
         float amt = _DissolveLoop > 0 ? 0.5 + 0.5 * sin(t * _DissolveLoop) : _Dissolve; float n = HmFbm(uv0 * _DissolveScale);
