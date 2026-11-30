@@ -11,7 +11,7 @@ namespace HienaDev.DevTools
     /// </summary>
     public static class TextureHeal
     {
-        [Serializable] public class Stroke { public float radius; public bool erase; public List<Vector2> points = new List<Vector2>(); }
+        [Serializable] public class Stroke { public float radius; public bool erase, restore; public List<Vector2> points = new List<Vector2>(); }
 
         static readonly Vector2Int[] Around = { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
 

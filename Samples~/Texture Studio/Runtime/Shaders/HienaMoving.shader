@@ -9,6 +9,14 @@ Shader "HienaDev/Moving"
         _BaseColor ("Colour", Color) = (1,1,1,1)
         _Cutoff ("Cut-out", Range(0,1)) = 0.5
         [Toggle(_UNLIT)] _Unlit ("Unlit", Float) = 0
+        [NoScaleOffset] _BumpMap ("Normal map", 2D) = "bump" {}
+        _BumpScale ("Normal strength", Float) = 1
+        [NoScaleOffset] _MetallicGlossMap ("Metallic (R), smoothness (A)", 2D) = "white" {}
+        _Metallic ("Metallic", Range(0,1)) = 0
+        _Smoothness ("Smoothness", Range(0,1)) = 0.3
+        [NoScaleOffset] _OcclusionMap ("Occlusion", 2D) = "white" {}
+        _OcclusionStrength ("Occlusion strength", Range(0,1)) = 1
+        [Toggle(_EMISSION)] _UseEmission ("Emission", Float) = 0
 
         [Toggle(_SCROLL)] _UseScroll ("Scroll", Float) = 0
         _Scroll ("Scroll speed (xy), second layer (zw)", Vector) = (0, 0.2, 0, 0)
@@ -62,6 +70,8 @@ Shader "HienaDev/Moving"
 
         [Toggle(_WOBBLE)] _UseWobble ("Wobble", Float) = 0
         _Wobble ("Strength, speed, size", Vector) = (0.02, 2, 6, 0)
+        _WobbleCrunch ("Crunchy (0 smooth)", Range(0, 1)) = 0
+        [Toggle] _WobbleWrap ("Wrap round the edges", Float) = 0
 
         [Toggle(_BILLBOARD)] _UseBillboard ("Face the camera", Float) = 0
 
@@ -72,6 +82,8 @@ Shader "HienaDev/Moving"
         _TurnSlide ("Slide (x, y)", Vector) = (0, 0, 0, 0)
         _TurnPivot ("Turn round (u, v)", Vector) = (0.5, 0.5, 0, 0)
         [Toggle] _TurnRepeat ("Repeat outside", Float) = 0
+        _TurnTrail ("Trail (part of a turn, 0 off)", Range(0, 1)) = 0
+        _TurnTrailFade ("Trail fade", Range(0.3, 6)) = 1.5
         [Toggle(_FILL)] _UseFill ("Fill (progress bar)", Float) = 0
         _Fill ("Filled", Range(0, 1)) = 0.6
         _FillMode ("How (0 left to right, 1 bottom to top, 2 round like a clock, 3 from the middle out)", Float) = 0
@@ -150,14 +162,21 @@ Shader "HienaDev/Moving"
             #pragma shader_feature_local _TURN
             #pragma shader_feature_local _FILL
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma shader_feature_local _NORMALMAP
+            #pragma shader_feature_local _METALLICGLOSSMAP
+            #pragma shader_feature_local _EMISSION
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "HienaMoving.hlsl"
-            struct A { float4 pos : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; float4 col : COLOR; };
-            struct V { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; float3 wn : TEXCOORD2; float4 col : COLOR; };
+            struct A { float4 pos : POSITION; float3 n : NORMAL; float4 tan : TANGENT; float2 uv : TEXCOORD0; float4 col : COLOR; };
+            struct V { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; float3 wn : TEXCOORD2; float4 tw : TEXCOORD3; float fog : TEXCOORD4; float4 col : COLOR; };
             V vert(A i)
             {
-                V o; float t = HmT(); float3 p = HmBend(i.pos.xyz, t); float3 wp; float3 nObj = i.n;
+                V o; float t = HmT(); float3 p = HmBend(i.pos.xyz, t); float3 wp; float3 nObj = i.n; o.tw = float4(TransformObjectToWorldDir(i.tan.xyz), i.tan.w * GetOddNegativeScale());
                 #if defined(_FLAG)
                     float2 fw = HmFlagWave(i.uv, t); p += i.n * fw.x; p.y -= _Flag.w * i.uv.x * i.uv.x * 0.3; nObj = normalize(i.n - float3(1, 0, 0) * fw.y);
                 #endif
@@ -166,22 +185,39 @@ Shader "HienaDev/Moving"
                 #else
                     wp = TransformObjectToWorld(p); o.wn = TransformObjectToWorldNormal(nObj);
                 #endif
-                o.pos = TransformWorldToHClip(wp); o.wp = wp; o.uv = i.uv; o.col = i.col; return o;
+                o.pos = TransformWorldToHClip(wp); o.wp = wp; o.uv = i.uv; o.col = i.col; o.fog = ComputeFogFactor(o.pos.z); return o;
             }
             float4 frag(V i) : SV_Target
             {
-                float3 n = normalize(i.wn); float3 v = normalize(GetWorldSpaceViewDir(i.wp)); float fres = 1 - saturate(dot(n, v)); float3 glow;
+                float3 n = normalize(i.wn); float2 uvm = i.uv * _BaseMap_ST.xy + _BaseMap_ST.zw;
+                #if defined(_NORMALMAP)
+                    { float3 nt = UnpackNormalScale(tex2D(_BumpMap, uvm), _BumpScale); float3 tw = normalize(i.tw.xyz); float3 bw = cross(n, tw) * i.tw.w; n = normalize(nt.x * tw + nt.y * bw + nt.z * n); }
+                #endif
+                float3 v = normalize(GetWorldSpaceViewDir(i.wp)); float fres = 1 - saturate(dot(n, v)); float3 glow;
                 float4 c = HmColour(i.uv, HmT(), i.wp, n, fres, glow) * i.col;
                 #if defined(_ALPHATEST_ON)
                     clip(c.a - _Cutoff);
                 #endif
-                #if !defined(_UNLIT)
+                #if defined(_UNLIT)
+                #elif defined(_TOON)
                     Light l = GetMainLight(); float d = HmToon(saturate(dot(n, l.direction))); c.rgb *= l.color * d + SampleSH(n);
+                #else
+                    { // lit the way URP's Lit shader is: metallic, smoothness, occlusion, shadows, extra lights
+                        InputData id = (InputData)0; id.positionWS = i.wp; id.normalWS = n; id.viewDirectionWS = v; id.shadowCoord = TransformWorldToShadowCoord(i.wp); id.fogCoord = i.fog; id.bakedGI = SampleSH(n); id.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.pos); id.shadowMask = half4(1, 1, 1, 1);
+                        SurfaceData sd = (SurfaceData)0; sd.albedo = c.rgb; sd.alpha = c.a; sd.metallic = _Metallic; sd.smoothness = _Smoothness; sd.normalTS = float3(0, 0, 1); sd.occlusion = lerp(1, tex2D(_OcclusionMap, uvm).g, _OcclusionStrength);
+                        #if defined(_METALLICGLOSSMAP)
+                            { float4 mg = tex2D(_MetallicGlossMap, uvm); sd.metallic = mg.r; sd.smoothness = mg.a * _Smoothness; }
+                        #endif
+                        c.rgb = UniversalFragmentPBR(id, sd).rgb;
+                    }
                 #endif
+                c.rgb = MixFog(c.rgb + glow, i.fog); glow = 0;
                 c.rgb += glow; return c;
             }
             ENDHLSL
         }
+        UsePass "Universal Render Pipeline/Lit/ShadowCaster"
+        UsePass "Universal Render Pipeline/Lit/DepthOnly"
     }
 
     SubShader
@@ -214,14 +250,15 @@ Shader "HienaDev/Moving"
             #pragma shader_feature_local _TURN
             #pragma shader_feature_local _FILL
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma shader_feature_local _EMISSION
             #include "UnityCG.cginc"
             #include "HienaMoving.hlsl"
             float4 _LightColor0;
-            struct A { float4 pos : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; float4 col : COLOR; };
-            struct V { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; float3 wn : TEXCOORD2; float4 col : COLOR; };
+            struct A { float4 pos : POSITION; float3 n : NORMAL; float4 tan : TANGENT; float2 uv : TEXCOORD0; float4 col : COLOR; };
+            struct V { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; float3 wn : TEXCOORD2; float4 tw : TEXCOORD3; float fog : TEXCOORD4; float4 col : COLOR; };
             V vert(A i)
             {
-                V o; float t = HmT(); float3 p = HmBend(i.pos.xyz, t); float3 wp; float3 nObj = i.n;
+                V o; float t = HmT(); float3 p = HmBend(i.pos.xyz, t); float3 wp; float3 nObj = i.n; o.tw = float4(UnityObjectToWorldDir(i.tan.xyz), i.tan.w);
                 #if defined(_FLAG)
                     float2 fw = HmFlagWave(i.uv, t); p += i.n * fw.x; p.y -= _Flag.w * i.uv.x * i.uv.x * 0.3; nObj = normalize(i.n - float3(1, 0, 0) * fw.y);
                 #endif
@@ -230,7 +267,7 @@ Shader "HienaDev/Moving"
                 #else
                     wp = mul(unity_ObjectToWorld, float4(p, 1)).xyz; o.wn = UnityObjectToWorldNormal(nObj);
                 #endif
-                o.pos = mul(UNITY_MATRIX_VP, float4(wp, 1)); o.wp = wp; o.uv = i.uv; o.col = i.col; return o;
+                o.pos = mul(UNITY_MATRIX_VP, float4(wp, 1)); o.wp = wp; o.uv = i.uv; o.col = i.col; o.fog = 0; return o;
             }
             float4 frag(V i) : SV_Target
             {
@@ -247,4 +284,5 @@ Shader "HienaDev/Moving"
             ENDCG
         }
     }
+    CustomEditor "HienaDev.DevTools.HienaMovingGUI"
 }

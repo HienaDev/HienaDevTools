@@ -17,7 +17,7 @@ namespace HienaDev.DevTools
         // ---- the shader maker
         Material m_ShMat; PreviewRenderUtility m_ShPru; [SerializeField] int m_ShMesh = 1; float m_ShYaw = 30, m_ShPitch = 15; [SerializeField] string m_ShName = "My moving material";
         static readonly string[] ShMeshes = { "Quad", "Sphere", "Cube", "Plane", "Cylinder", "Flag" };
-        static readonly (string kw, string prop, string name, string tip)[] ShFx =
+        internal static readonly (string kw, string prop, string name, string tip)[] ShFx =
         {
             ("_SCROLL", "_UseScroll", "Scroll", "The texture slides (and a second layer at its own speed): conveyor belts, rivers, clouds"),
             ("_FLIPBOOK", "_UseFlip", "Flipbook", "Plays a sprite sheet frame by frame (made in the Flipbook tab)"),
@@ -211,8 +211,9 @@ namespace HienaDev.DevTools
         }
         static void Fx(Material m, string kw, bool on) { if (on) m.EnableKeyword(kw); else m.DisableKeyword(kw); var p = ShFx.FirstOrDefault(q => q.kw == kw).prop; if (p != null && m.HasProperty(p)) m.SetFloat(p, on ? 1 : 0); }
         /// <summary>Solid, cut-out, see-through or glowing (added on top).</summary>
-        static void Blend(Material m, int b)
+        internal static void Blend(Material m, int b)
         {
+            m.SetShaderPassEnabled("ShadowCaster", b < 2); // see-through and glowing things don't cast shadows
             m.SetFloat("_Surface", b); m.SetFloat("_SrcBlend", b >= 2 ? (float)UnityEngine.Rendering.BlendMode.SrcAlpha : 1); m.SetFloat("_DstBlend", b == 2 ? (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha : b == 3 ? 1 : 0); m.SetFloat("_ZWrite", b >= 2 ? 0 : 1);
             if (b == 1) m.EnableKeyword("_ALPHATEST_ON"); else m.DisableKeyword("_ALPHATEST_ON"); m.renderQueue = b >= 2 ? 3000 : b == 1 ? 2450 : 2000; m.SetOverrideTag("RenderType", b >= 2 ? "Transparent" : b == 1 ? "TransparentCutout" : "Opaque");
         }
@@ -253,6 +254,9 @@ namespace HienaDev.DevTools
             if (m.IsKeywordEnabled("_FLOW")) { var f = (Texture2D)EditorGUILayout.ObjectField(new GUIContent("Flow map", "Paint one in the Flow map tab"), m_ShFlow, typeof(Texture2D), false, GUILayout.Height(18)); if (f != m_ShFlow) m_ShFlow = f; }
             if (m.IsKeywordEnabled("_SCROLL")) { var sc = (Texture2D)EditorGUILayout.ObjectField(new GUIContent("Second layer", "Slides at its own speed over the first"), m_ShSecond, typeof(Texture2D), false, GUILayout.Height(18)); if (sc != m_ShSecond) m_ShSecond = sc; }
             var col = EditorGUILayout.ColorField("Colour", m.GetColor("_BaseColor")); m.SetColor("_BaseColor", col);
+            if (!m.IsKeywordEnabled("_UNLIT")) { MapField(m, "_BumpMap", "Normal map", "Bumps for the light"); if (m.GetTexture("_BumpMap")) Sl(m, "_BumpScale", "Normal strength", 0, 3); MapField(m, "_MetallicGlossMap", "Metallic map", "Metallic in red, smoothness in alpha (like URP's Lit)"); if (!m.GetTexture("_MetallicGlossMap")) Sl(m, "_Metallic", "Metallic", 0, 1); Sl(m, "_Smoothness", "Smoothness", 0, 1); }
+            { bool em = m.IsKeywordEnabled("_EMISSION"); bool ne = EditorGUILayout.Toggle(new GUIContent("Emission", "Gives light: the glow map times the glow colour"), em); if (ne != em) { if (ne) m.EnableKeyword("_EMISSION"); else m.DisableKeyword("_EMISSION"); m.SetFloat("_UseEmission", ne ? 1 : 0); } if (ne) { MapField(m, "_EmissionMap", "Glow map", "White glows (empty: all of it)"); Col(m, "_EmissionColor", "Glow colour", true); } }
+            HienaMovingGUI.Sync(m);
             GUILayout.Label("Drawn as", m_Hint); int nb = GUILayout.SelectionGrid(m_ShBlend, Blends, 2, EditorStyles.miniButton); if (nb != m_ShBlend) { m_ShBlend = nb; Blend(m, nb); }
             GUILayout.Space(4); GUILayout.Label("EFFECTS (switch any on)", m_Head);
             foreach (var f in ShFx)
@@ -269,7 +273,7 @@ namespace HienaDev.DevTools
                     case "_HOLO": Col(m, "_HoloColor", "Colour", true); Sl(m, "_HoloLines", "Lines", 1, 200); Sl(m, "_HoloSpeed", "Line speed", -5, 5); Sl(m, "_HoloFlicker", "Flicker", 0, 1); break;
                     case "_TURN":
                         { bool rep = m.GetFloat("_TurnRepeat") > 0.5f; bool nr = EditorGUILayout.Toggle(new GUIContent("Repeat outside", "Off: the corners that come into view when it turns are empty. On: the texture repeats there"), rep); if (nr != rep) m.SetFloat("_TurnRepeat", nr ? 1 : 0); }
-                        Sl(m, "_Turn", "Turned", 0, 1); Sl(m, "_TurnSpeed", "Spin by itself", -3, 3); Sl(m, "_TurnScale", "Size", 0.1f, 4); V2(m, "_TurnSlide", "Slide", 0, 1, -1, 1); V2(m, "_TurnPivot", "Turn round", 0, 1, 0, 1); break;
+                        Sl(m, "_Turn", "Turned", 0, 1); Sl(m, "_TurnTrail", "Trail (0 off)", 0, 1); if (m.GetFloat("_TurnTrail") > 0) Sl(m, "_TurnTrailFade", "Trail fade", 0.3f, 6); Sl(m, "_TurnSpeed", "Spin by itself", -3, 3); Sl(m, "_TurnScale", "Size", 0.1f, 4); V2(m, "_TurnSlide", "Slide", 0, 1, -1, 1); V2(m, "_TurnPivot", "Turn round", 0, 1, 0, 1); break;
                     case "_FILL":
                         Sl(m, "_Fill", "Filled", 0, 1); { int fm = Mathf.RoundToInt(m.GetFloat("_FillMode")); int nf = GUILayout.Toolbar(fm, new[] { "\u2192", "\u2191", "Clock", "Out" }, EditorStyles.miniButton); if (nf != fm) m.SetFloat("_FillMode", nf); }
                         bool bw = m.GetFloat("_FillBackwards") > 0.5f; bool nbw = EditorGUILayout.Toggle("Backwards", bw); if (nbw != bw) m.SetFloat("_FillBackwards", nbw ? 1 : 0);
@@ -295,7 +299,8 @@ namespace HienaDev.DevTools
                         Layer(m, "_UseHigh", "Higher up", "_HighMap", "_HighColor", "_HighY", "Above this height (in the world): snowy peaks, rock above grass");
                         Layer(m, "_UseLow", "Lower down", "_LowMap", "_LowColor", "_LowY", "Below this height: mud, wet sand, grass at the foot");
                         Sl(m, "_LayerBlend", "Blend (0 hard)", 0, 2); Sl(m, "_LayerNoise", "Ragged edges", 0, 1); if (m.GetFloat("_LayerNoise") > 0) Sl(m, "_LayerNoiseSize", "Ragged size", 0.2f, 20); break;
-                    case "_WOBBLE": V1(m, "_Wobble", "Strength", 0, 0, 0.2f); V1(m, "_Wobble", "Speed", 1, 0, 6); V1(m, "_Wobble", "Size", 2, 0.5f, 20); break;
+                    case "_WOBBLE":
+                        Sl(m, "_WobbleCrunch", "Crunchy (0 smooth)", 0, 1); { bool ww = m.GetFloat("_WobbleWrap") > 0.5f; bool nw = EditorGUILayout.Toggle(new GUIContent("Wrap round the edges", "Off: the picture's edges stay put (nothing from the top shows at the bottom). On: for tiling textures"), ww); if (nw != ww) m.SetFloat("_WobbleWrap", nw ? 1 : 0); } V1(m, "_Wobble", "Strength", 0, 0, 0.2f); V1(m, "_Wobble", "Speed", 1, 0, 6); V1(m, "_Wobble", "Size", 2, 0.5f, 20); break;
                 }
                 EditorGUI.indentLevel--;
             }
@@ -340,6 +345,7 @@ namespace HienaDev.DevTools
             for (int y = 0; y < cy; y++) for (int x = 0; x < cx; x++) { int bl = y * (cx + 1) + x, br = bl + 1, tl = bl + cx + 1, tr = tl + 1; tri.AddRange(new[] { bl, tl, br, br, tl, tr }); }
             s_FlagMesh = new Mesh { name = "Flag", hideFlags = HideFlags.HideAndDontSave, vertices = v, uv = uv, normals = nr, triangles = tri.ToArray() }; s_FlagMesh.RecalculateBounds(); s_FlagMesh.RecalculateTangents(); return s_FlagMesh;
         }
+        void MapField(Material m, string p, string label, string tip) { var t = (Texture)EditorGUILayout.ObjectField(new GUIContent(label, tip), m.GetTexture(p), typeof(Texture), false, GUILayout.Height(18)); if (t != m.GetTexture(p)) m.SetTexture(p, t); }
         /// <summary>One layer: on or off, its texture (empty: plain colour), its colour and, for heights, where it starts.</summary>
         void Layer(Material m, string use, string label, string map, string col, string height, string tip)
         {
@@ -362,7 +368,7 @@ namespace HienaDev.DevTools
             {
                 EditorUtility.DisplayProgressBar("Texture Studio", "Saving " + name + "...", 0.3f); var full = FullBase(mm, out bool temp);
                 if (full && temp) { var px = Pixels.Read(full); DestroyImmediate(full); full = Pixels.SaveAt(px, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + " texture.png"), m_Source, false, false, px.c.Any(c => c.a < 0.99f)); }
-                if (full) { mm.SetTexture("_BaseMap", full); if (!m_ShSecond) mm.SetTexture("_DetailMap", full); }
+                if (full) { mm.SetTexture("_BaseMap", full); if (!m_ShSecond) mm.SetTexture("_DetailMap", full); } HienaMovingGUI.Sync(mm);
                 foreach (var p in mm.GetTexturePropertyNames()) { var t = mm.GetTexture(p); if (t && !AssetDatabase.Contains(t)) mm.SetTexture(p, null); } // nothing that only lives in this window
                 AssetDatabase.CreateAsset(mm, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + ".mat")); AssetDatabase.SaveAssets(); EditorGUIUtility.PingObject(mm); ShowNotification(new GUIContent("Saved " + name + (full && temp ? " and its texture" : "")));
             }

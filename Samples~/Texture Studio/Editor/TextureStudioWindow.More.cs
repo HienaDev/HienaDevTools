@@ -171,18 +171,27 @@ namespace HienaDev.DevTools
         }
 
         // ---- the glow, with the lights down
-        Texture2D m_DarkTex; string m_DarkKey = "", m_DarkRun = ""; System.Threading.Tasks.Task<Pixels> m_DarkJob; Pixels m_DarkSmallFor, m_DarkSmall, m_DarkBigFor, m_DarkBig; double m_DarkAt;
+        Texture2D m_DarkTex, m_GlowOver; Pixels[] m_DarkHold = new Pixels[1]; [SerializeField] bool m_HideGlowOver; string m_DarkKey = "", m_DarkRun = ""; System.Threading.Tasks.Task<Pixels> m_DarkJob; Pixels m_DarkSmallFor, m_DarkSmall, m_DarkBigFor, m_DarkBig; double m_DarkAt;
         // (worked out away from the window, small first while things move, then sharp once they rest: the window never waits)
         void GlowPreview(GlowStep g, Pixels pin)
         {
             if (Event.current.type != EventType.Repaint) return;
-            if (m_DarkJob != null && m_DarkJob.IsCompleted) { if (m_DarkJob.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && m_DarkJob.Result != null) Put(ref m_DarkTex, m_DarkJob.Result); m_DarkJob = null; m_DarkKey = m_DarkRun; }
+            if (m_DarkJob != null && m_DarkJob.IsCompleted) { if (m_DarkJob.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && m_DarkJob.Result != null) { Put(ref m_DarkTex, m_DarkJob.Result); if (m_DarkHold[0] != null) Put(ref m_GlowOver, m_DarkHold[0]); } m_DarkJob = null; m_DarkKey = m_DarkRun; }
             string key = JsonUtility.ToJson(g) + "|" + GlowPart.Id(pin); bool moving = GUIUtility.hotControl != 0 || EditorApplication.timeSinceStartup - m_DarkAt < 0.25; if (key != m_DarkWant) { m_DarkWant = key; m_DarkAt = EditorApplication.timeSinceStartup; moving = true; }
             string want = key + (moving ? "|small" : "|big"); if (m_DarkTex && (m_DarkKey == want || m_DarkKey == key + "|big")) { if (moving) Repaint(); return; } if (m_DarkJob != null) { Repaint(); return; }
             if (m_DarkSmallFor != pin) { m_DarkSmallFor = pin; m_DarkSmall = Shrunk(pin, 256); } if (m_DarkBigFor != pin) { m_DarkBigFor = pin; m_DarkBig = Shrunk(pin, 512); }
-            var c = JsonUtility.FromJson<GlowStep>(JsonUtility.ToJson(g)); c.Prepare(); var src = moving ? m_DarkSmall : m_DarkBig; m_DarkRun = want; m_DarkJob = System.Threading.Tasks.Task.Run(() => c.Dark(src)); Repaint();
+            var c = JsonUtility.FromJson<GlowStep>(JsonUtility.ToJson(g)); c.Prepare(); var src = moving ? m_DarkSmall : m_DarkBig; m_DarkRun = want; var hold = m_DarkHold = new Pixels[1];
+            var cov = JsonUtility.FromJson<GlowStep>(JsonUtility.ToJson(g)); cov.own = false; cov.colour = Color.white; cov.hot = 0; cov.Prepare(); // (how much glows, whatever the colour)
+            m_DarkJob = System.Threading.Tasks.Task.Run(() => { hold[0] = GlowOverlay(cov.Map(src)); return c.Dark(src); }); Repaint();
         }
         string m_DarkWant = "";
+        /// <summary>Where it glows, to lay over the picture you brush on: a bright pink that no texture uses much, stronger where it glows more.</summary>
+        static Pixels GlowOverlay(Pixels map)
+        {
+            var o = new Pixels(map.w, map.h); var hi = new Color(1f, 0.15f, 0.85f);
+            for (int i = 0; i < o.c.Length; i++) { var c = map.c[i]; float m = Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)) * 1.6f); o.c[i] = new Color(hi.r, hi.g, hi.b, m * 0.8f); }
+            return o;
+        }
 
         // ---- straight onto the model
         void PaintOnModel(Rect pic, TextureStep step)

@@ -959,12 +959,14 @@ namespace HienaDev.DevTools
             // (repeated, like everywhere else: what gives the repeat away only shows then; every copy can be painted on)
             float rep = m_Repeat;
             Pic(lp, m_PaintIn, rep); Pic(rp, glowing != null ? m_DarkTex : m_PaintOut, rep); Spots(lp, rep);
+            if (glowing != null && !m_HideGlowOver && m_GlowOver) GUI.DrawTextureWithTexCoords(lp, m_GlowOver, new Rect(0, 0, rep, rep), true); // what glows now, in pink, on the picture you brush on
             GUI.Label(new Rect(lp.x, lp.y - 20, lp.width, 18), po.PaintLabel, new GUIStyle(m_Head) { normal = { textColor = Accent } });
+            if (glowing != null) { var tr = new Rect(lp.xMax - 120, lp.y - 21, 120, 18); m_HideGlowOver = !GUI.Toggle(tr, !m_HideGlowOver, new GUIContent(" Show glow (pink)", "Pink on this picture: where it glows now"), EditorStyles.miniButton); }
             GUI.Label(new Rect(rp.x, rp.y - 20, rp.width, 18), glowing != null ? "WITH THE LIGHTS DOWN" : "AFTER", m_Head);
             if (m_Edges) { Edges(lp, m_Repeat); Edges(rp, m_Repeat); }
             // what's painted
-            int key = po.Strokes.Count * 7919 + po.GetHashCode(); foreach (var s in po.Strokes) key += s.points.Count * 31 + (s.erase ? 5 : 0);
-            if (po.Strokes.Count > 0)
+            int key = po.Strokes.Count * 7919 + po.GetHashCode(); foreach (var s in po.Strokes) key += s.points.Count * 31 + (s.erase ? 5 : 0) + (s.restore ? 11 : 0);
+            if (po.Strokes.Count > 0 && (glowing == null || m_HideGlowOver))
             {
                 if (key != m_PaintKey || !m_PaintMask)
                 {
@@ -982,7 +984,7 @@ namespace HienaDev.DevTools
             if (glowing != null && glowing.picking && e.type == EventType.MouseDown && e.button == 0 && lp.Contains(e.mousePosition)) { var q = At(); glowing.colours.Add(pin[Mathf.Min(pin.w - 1, (int)(q.x * pin.w)), Mathf.Min(pin.h - 1, (int)(q.y * pin.h))]); glowing.picking = false; Changed(); e.Use(); return; }
             if (e.type == EventType.MouseDown && e.button < 2 && lp.Contains(e.mousePosition))
             {
-                GUIUtility.hotControl = id; m_Stroke = new TextureHeal.Stroke { radius = po.Brush, erase = e.button == 1 }; m_Stroke.points.Add(At()); po.Strokes.Add(m_Stroke); Changed(); e.Use();
+                GUIUtility.hotControl = id; var gs = po as GlowStep; m_Stroke = new TextureHeal.Stroke { radius = po.Brush, erase = e.button == 1 || (gs != null && gs.brushMode == 1), restore = e.button != 1 && gs != null && gs.brushMode == 2 }; m_Stroke.points.Add(At()); po.Strokes.Add(m_Stroke); Changed(); e.Use();
             }
             if (e.type == EventType.MouseDrag && GUIUtility.hotControl == id && m_Stroke != null)
             {

@@ -6,6 +6,7 @@ sampler2D _BaseMap, _DetailMap, _FlowMap, _EmissionMap, _UpMap, _HighMap, _LowMa
 float4 _UpMap_ST, _HighMap_ST, _LowMap_ST, _UpColor, _HighColor, _LowColor;
 float _UseUp, _UseHigh, _UseLow, _UpAmount, _HighY, _LowY, _LayerBlend, _LayerNoise, _LayerNoiseSize, _UpOnlyAbove, _UpFromY;
 float4 _Flag; float _FlagShade;
+sampler2D _BumpMap, _MetallicGlossMap, _OcclusionMap; float _BumpScale, _Metallic, _Smoothness, _OcclusionStrength, _WobbleCrunch, _WobbleWrap, _TurnTrail, _TurnTrailFade; float4 _BaseMap_TexelSize;
 float4 _TurnSlide, _TurnPivot, _FillEdgeColor, _FillEmpty; float _TurnRepeat, _Turn, _TurnSpeed, _TurnScale, _Fill, _FillMode, _FillSoft, _FillBackwards;
 sampler2D _PingMap; float4 _RadarColor, _PingColor; float _RadarSpeed, _RadarTrail, _RadarLine, _PingFade;
 float4 _BaseMap_ST, _DetailMap_ST, _BaseColor, _Scroll, _Grid, _EmissionColor, _DissolveEdgeColor, _HoloColor, _Wind, _Waves, _RimColor, _Wobble;
@@ -41,18 +42,28 @@ float3 HmBend(float3 p, float t)
     return p;
 }
 
+// turns uv round the pivot by a (radians), sizes and slides it; keep: 0 outside the picture (unless it repeats)
+float2 HmTurnUV(float2 uv, float a, out float keep)
+{
+    float cs = cos(a), sn = sin(a); float2 q = uv - _TurnPivot.xy; q = float2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) / max(0.001, _TurnScale); uv = q + _TurnPivot.xy - _TurnSlide.xy;
+    keep = 1; if (_TurnRepeat < 0.5) { float2 e = min(uv, 1 - uv); keep = saturate(min(e.x, e.y) * 400 + 0.5); } return uv;
+}
 // the colour (and alpha) at a spot: every texture effect
 float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float fresnel, out float3 glow)
 {
-    float2 uv = uv0 * _BaseMap_ST.xy + _BaseMap_ST.zw; glow = 0; float turnKeep = 1;
+    float2 uv = uv0 * _BaseMap_ST.xy + _BaseMap_ST.zw; glow = 0; float turnKeep = 1; float2 uvTurnFrom = uv; float turnA = 0;
     #if defined(_TURN)
-        { // turn round a point (by a progress value and/or spinning), grow or shrink, slide
-            float a = (_Turn + t * _TurnSpeed) * 6.28318; float cs = cos(a), sn = sin(a); float2 q = uv - _TurnPivot.xy; q = float2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) / max(0.001, _TurnScale); uv = q + _TurnPivot.xy - _TurnSlide.xy;
-            if (_TurnRepeat < 0.5) { float2 e = min(uv, 1 - uv); turnKeep = saturate(min(e.x, e.y) * 400 + 0.5); } // outside the picture after turning: empty
-        }
+        // turn round a point (by a progress value and/or spinning), grow or shrink, slide
+        turnA = (_Turn + t * _TurnSpeed) * 6.28318; uv = HmTurnUV(uv, turnA, turnKeep);
     #endif
     #if defined(_WOBBLE)
-        uv += (float2(HmNoise(uv * _Wobble.z + t * _Wobble.y), HmNoise(uv * _Wobble.z - t * _Wobble.y + 17)) - 0.5) * _Wobble.x * 2;
+        {
+            float2 tile = floor(uv); float2 wuv = uv; float wt = t;
+            if (_WobbleCrunch > 0) { float cells = lerp(48, 6, _WobbleCrunch), steps = lerp(24, 5, _WobbleCrunch); wuv = floor(uv * cells) / cells; wt = floor(t * steps) / steps; } // crunchy: blocks that jump, not smooth waves
+            float2 off = (float2(HmNoise(wuv * _Wobble.z + wt * _Wobble.y), HmNoise(wuv * _Wobble.z - wt * _Wobble.y + 17)) - 0.5) * _Wobble.x * 2;
+            if (_WobbleCrunch > 0) { float2 px = max(_BaseMap_TexelSize.xy, 1e-4) * lerp(1, 3, _WobbleCrunch); off = round(off / px) * px; } // whole pixels
+            uv += off; if (_WobbleWrap < 0.5) { float2 hp = max(_BaseMap_TexelSize.xy, 1e-4) * 0.5; uv = clamp(uv, tile + hp, tile + 1 - hp); } // stays inside its own picture
+        }
     #endif
     #if defined(_SCROLL)
         uv += _Scroll.xy * t;
@@ -71,6 +82,13 @@ float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float 
     #endif
     #if defined(_SCROLL)
         float4 d = tex2D(_DetailMap, uv0 * _DetailMap_ST.xy + _DetailMap_ST.zw + _Scroll.zw * t); c.rgb = lerp(c.rgb, c.rgb * d.rgb * 2, _DetailMix * d.a);
+    #endif
+    #if defined(_TURN)
+        if (_TurnTrail > 0.001)
+        { // an afterimage: where it was a moment ago, fading (behind the way it spins)
+            float dirn = _TurnSpeed < 0 ? -1 : 1; float jit = HmHash(uv0 * 913.7); c *= turnKeep; turnKeep = 1; // (a little jitter between the copies, so many thin copies blend into one smooth trail)
+            [loop] for (int k = 1; k <= 32; k++) { float f = (k - jit) / 32.0; float kk; float2 tu = HmTurnUV(uvTurnFrom, turnA - dirn * _TurnTrail * 6.28318 * f, kk); float4 s = tex2D(_BaseMap, tu) * kk * pow(saturate(1 - f), _TurnTrailFade); c = max(c, s); }
+        }
     #endif
     c *= _BaseColor; c *= turnKeep;
     #if defined(_RADAR)
@@ -98,6 +116,8 @@ float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float 
     #endif
     #if defined(_PULSE)
         glow += tex2D(_EmissionMap, uv).rgb * _EmissionColor.rgb * lerp(_PulseMin, 1, 0.5 + 0.5 * sin(t * _PulseSpeed * 6.2832));
+    #elif defined(_EMISSION)
+        glow += tex2D(_EmissionMap, uv).rgb * _EmissionColor.rgb;
     #endif
     #if defined(_DISSOLVE)
         float amt = _DissolveLoop > 0 ? 0.5 + 0.5 * sin(t * _DissolveLoop) : _Dissolve; float n = HmFbm(uv0 * _DissolveScale);

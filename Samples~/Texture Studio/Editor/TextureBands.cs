@@ -91,7 +91,7 @@ namespace HienaDev.DevTools
     [Serializable]
     public class GlowStep : TextureStep, IPaintable
     {
-        public List<TextureHeal.Stroke> strokes = new List<TextureHeal.Stroke>(); public float brush = 0.05f, tolerance = 0.12f, soft = 0.3f, bright = 0.75f, strength = 2f, spread = 0.15f; public List<Color> colours = new List<Color>(); public bool byBright, own = true; public bool byColourful, notBackground; public float colourful = 0.2f, bgTolerance = 0.2f;
+        public List<TextureHeal.Stroke> strokes = new List<TextureHeal.Stroke>(); public float brush = 0.05f, tolerance = 0.12f, soft = 0.3f, bright = 0.75f, strength = 2f, spread = 0.15f; public List<Color> colours = new List<Color>(); public bool byBright, own = true; public bool byColourful, notBackground; public int brushMode; public float colourful = 0.2f, bgTolerance = 0.2f;
         /// <summary>(the window fills this in) saves just the glow map, next to the texture</summary>
         public static Action SaveGlowOnly; public Color colour = new Color(0.3f, 0.9f, 1f); public float hot = 0.4f;
         [NonSerialized] public bool picking; public List<GlowPart> parts = new List<GlowPart>(); public int sel = -1;
@@ -105,7 +105,7 @@ namespace HienaDev.DevTools
         public List<TextureHeal.Stroke> Strokes => strokes;
         public float Brush { get => brush; set => brush = value; }
         public bool Painting => true;
-        public string PaintLabel => Sel != null && Sel.Drag ? "DRAG: " + Sel.Name.ToUpper() : Sel != null && Sel.Click ? "CLICK: " + Sel.Name.ToUpper() : picking ? "CLICK A COLOUR THAT SHOULD GLOW" : "BRUSH WHERE IT SHOULD GLOW";
+        public string PaintLabel => Sel != null && Sel.Drag ? "DRAG: " + Sel.Name.ToUpper() : Sel != null && Sel.Click ? "CLICK: " + Sel.Name.ToUpper() : picking ? "CLICK A COLOUR THAT SHOULD GLOW" : brushMode == 1 ? "BRUSH TO ERASE GLOW" : brushMode == 2 ? "BRUSH TO BRING BACK WHAT WAS FOUND" : "BRUSH WHERE IT SHOULD GLOW (RIGHT-DRAG ERASES)";
         public Color PaintColour => new Color(0.3f, 0.95f, 1f, 0.35f);
         public bool Any => strokes.Count > 0 || colours.Count > 0 || byBright || byColourful || notBackground || parts.Any(q => q.on);
         public override void Prepare() { Keys(); foreach (var q in parts) q.Prepare(); }
@@ -133,7 +133,9 @@ namespace HienaDev.DevTools
                 if (i == sel) { if (q.Click || q.Drag) EditorGUILayout.LabelField(q.Drag ? "Drag on the left picture to place it." : "Click on the left picture to place it.", EditorStyles.miniLabel); ch |= q.Settings(s_W); GUILayout.Space(6); }
             }
             if (gone >= 0) { parts.RemoveAt(gone); sel = -1; ch = true; }
-            EditorGUILayout.LabelField("Paint it", EditorStyles.miniBoldLabel); Slider(ref brush, "Brush size", "The mouse wheel over the picture changes it too", 0.005f, 0.3f);
+            EditorGUILayout.LabelField("Paint it (on top of what was found)", EditorStyles.miniBoldLabel);
+            { int bm = brushMode; if (Choice(ref bm, "Paint glow", "Erase", "Bring back")) { brushMode = bm; if (Sel != null) sel = -1; picking = false; } }
+            EditorGUILayout.LabelField(brushMode == 0 ? "Adds glow where you brush. Right-drag erases." : brushMode == 1 ? "Clears the glow where you brush: the quick picks, the colours you picked and the added glows (cracks, veins...) too." : "Brings back what the quick picks and colours found, where you brush (undoes erasing there).", EditorStyles.wordWrappedMiniLabel); Slider(ref brush, "Brush size", "The mouse wheel over the picture changes it too", 0.005f, 0.3f);
             EditorGUILayout.BeginHorizontal(); using (new EditorGUI.DisabledScope(strokes.Count == 0)) { if (GUILayout.Button("Remove last stroke")) { strokes.RemoveAt(strokes.Count - 1); ch = true; } if (GUILayout.Button("Clear")) { strokes.Clear(); ch = true; } } EditorGUILayout.EndHorizontal();
             EditorGUILayout.LabelField("Find it by colour", EditorStyles.miniBoldLabel); EditorGUILayout.BeginHorizontal(); int rem = -1;
             for (int i = 0; i < colours.Count; i++) { var r = GUILayoutUtility.GetRect(26, 22, GUILayout.Width(26)); EditorGUI.DrawRect(r, colours[i]); if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition)) { rem = i; Event.current.Use(); } }
@@ -166,7 +168,7 @@ namespace HienaDev.DevTools
         public float[] Mask(Pixels p) => GlowPart.Cached((m_Key ?? "nokey" + Guid.NewGuid()) + "|" + GlowPart.Id(p) + "|" + p.w + "x" + p.h, () => Made(p));
         float[] Made(Pixels p)
         {
-            var m = new float[p.c.Length]; var labs = new List<Vector3>(); foreach (var c in colours) labs.Add(TexturePalette.Lab(c)); var bgLab = notBackground ? TexturePalette.Lab(Background(p)) : Vector3.zero;
+            var m = new float[p.c.Length]; float[] found = null; var labs = new List<Vector3>(); foreach (var c in colours) labs.Add(TexturePalette.Lab(c)); var bgLab = notBackground ? TexturePalette.Lab(Background(p)) : Vector3.zero;
             TextureOps.Rows(p.h, y =>
             {
                 for (int x = 0; x < p.w; x++)
@@ -179,24 +181,34 @@ namespace HienaDev.DevTools
                     m[i] = v;
                 }
             });
-            // what's painted on top, in the order it was painted
+            // what's painted on top, in the order it was painted: glow, erase, or bring back what was found
+            found = (float[])m.Clone();
             for (int i = 0; i < strokes.Count;)
             {
-                int j = i; while (j < strokes.Count && strokes[j].erase == strokes[i].erase) j++;
+                int j = i; while (j < strokes.Count && strokes[j].erase == strokes[i].erase && strokes[j].restore == strokes[i].restore) j++;
                 var some = new List<TextureHeal.Stroke>(); for (int k = i; k < j; k++) some.Add(new TextureHeal.Stroke { radius = strokes[k].radius, points = strokes[k].points });
                 var on = TextureHeal.Mask(some, p.w, p.h); var q = new Pixels(p.w, p.h, false); for (int k = 0; k < on.Length; k++) { float v = on[k] ? 1 : 0; q.c[k] = new Color(v, v, v, 1); }
-                q = TextureOpsMore.Blur(q, 1f + soft * 14f); bool er = strokes[i].erase; for (int k = 0; k < m.Length; k++) m[k] = er ? m[k] * (1 - q.c[k].r) : Mathf.Max(m[k], q.c[k].r); i = j;
+                q = TextureOpsMore.Blur(q, 1f + soft * 14f); bool er = strokes[i].erase, rs = strokes[i].restore; for (int k = 0; k < m.Length; k++) m[k] = er ? m[k] * (1 - q.c[k].r) : rs ? Mathf.Lerp(m[k], Mathf.Max(m[k], found[k]), q.c[k].r) : Mathf.Max(m[k], q.c[k].r); i = j;
             }
             return m;
         }
 
         public Pixels Map(Pixels p)
         {
-            var m = Mask(p); var r = new Pixels(p.w, p.h, true); for (int i = 0; i < m.Length; i++) { var c = own ? Vivid(p.c[i]) : colour; r.c[i] = new Color(c.r * m[i], c.g * m[i], c.b * m[i], 1); }
+            var m = Mask(p); var r = new Pixels(p.w, p.h, true);
+            // where the picture is (nearly) black, the texture has no colour to glow with: use the colour that glows elsewhere (or the picked one)
+            var fb = colour; if (own) { Color sum = Color.clear; float wsum = 0; for (int i = 0; i < m.Length; i += 3) { var c = p.c[i]; float l = Mathf.Max(c.r, Mathf.Max(c.g, c.b)); float w = m[i] * l; if (w > 0.05f) { sum += Vivid(c) * w; wsum += w; } } if (wsum > 0.5f) fb = sum / wsum; }
+            for (int i = 0; i < m.Length; i++) { var c = colour; if (own) { var pc = p.c[i]; float l = Mathf.Max(pc.r, Mathf.Max(pc.g, pc.b)); c = Color.Lerp(fb, Vivid(pc), Mathf.SmoothStep(0, 1, Mathf.Clamp01((l - 0.04f) / 0.2f))); } r.c[i] = new Color(c.r * m[i], c.g * m[i], c.b * m[i], 1); }
             foreach (var q in parts)
             {
                 if (!q.on) continue; var k = q.Mask(p);
                 for (int i = 0; i < k.Length; i++) { var o = r.c[i]; if (q.join == GlowPart.Join.TakeAway) o = new Color(o.r * (1 - k[i]), o.g * (1 - k[i]), o.b * (1 - k[i]), 1); else if (q.join == GlowPart.Join.OnlyInside) o = new Color(o.r * k[i], o.g * k[i], o.b * k[i], 1); else { var c = q.own ? q.colour : own ? Vivid(p.c[i]) : colour; float v = k[i]; o = new Color(Mathf.Max(o.r, c.r * v), Mathf.Max(o.g, c.g * v), Mathf.Max(o.b, c.b * v), 1); } r.c[i] = o; }
+            }
+            // erasing clears the added glows (cracks, veins...) too
+            if (parts.Any(q => q.on) && strokes.Any(s => s.erase))
+            {
+                var er = strokes.Where(s => s.erase).Select(s => new TextureHeal.Stroke { radius = s.radius, points = s.points }).ToList(); var on = TextureHeal.Mask(er, p.w, p.h); var q = new Pixels(p.w, p.h, false); for (int k = 0; k < on.Length; k++) { float v = on[k] ? 1 : 0; q.c[k] = new Color(v, v, v, 1); }
+                q = TextureOpsMore.Blur(q, 1f + soft * 14f); for (int i = 0; i < r.c.Length; i++) { float k = 1 - q.c[i].r; var o = r.c[i]; r.c[i] = new Color(o.r * k, o.g * k, o.b * k, 1); }
             }
             // the strongest parts go towards white, the way a bright lamp or lava does
             if (hot > 0.01f) for (int i = 0; i < r.c.Length; i++) { var o = r.c[i]; float m0 = Mathf.Max(o.r, Mathf.Max(o.g, o.b)), k = hot * m0 * m0 * m0 * 0.85f; r.c[i] = new Color(o.r + (m0 - o.r) * k, o.g + (m0 - o.g) * k, o.b + (m0 - o.b) * k, 1); }
