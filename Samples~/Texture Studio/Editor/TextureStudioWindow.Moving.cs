@@ -11,7 +11,7 @@ namespace HienaDev.DevTools
     public partial class TextureStudioWindow
     {
         [SerializeField] int m_MovTab; [SerializeField] TextureMoving.Settings m_Flip = new TextureMoving.Settings(); [SerializeField] TextureMoving.Flow m_Flow = new TextureMoving.Flow(); [SerializeField] string m_MovName = "", m_FlowName = "";
-        [SerializeField] bool m_FlipParticles = true, m_FlipLoopToo; [SerializeField] int m_ShBakeSize = 1024; [SerializeField] float m_FlipFps = 12, m_ShZoom = 1; System.Threading.CancellationTokenSource m_FlipCts; Texture2D m_FlowLive; Pixels m_FlowLivePx; [SerializeField] float m_FlowBrush = 0.12f, m_FlowStrength = 0.5f; [SerializeField] Texture2D m_FlowUnder;
+        [SerializeField] bool m_FlipParticles = true, m_FlipLoopToo; [SerializeField] int m_ShBakeSize = 1024; [SerializeField] float m_FlipFps = 12, m_ShZoom = 1; [SerializeField] bool m_ShAutoTurn; System.Threading.CancellationTokenSource m_FlipCts; Texture2D m_FlowLive; Pixels m_FlowLivePx; [SerializeField] float m_FlowBrush = 0.12f, m_FlowStrength = 0.5f; [SerializeField] Texture2D m_FlowUnder;
         Texture2D m_FlipSheetTex; Pixels m_FlipSheetPx; string m_FlipKey, m_FlipWant; System.Threading.Tasks.Task<Pixels> m_FlipTask; Vector2 m_MovScroll; Texture2D m_FlowTex; Vector2? m_FlowLast; double m_MovPaint;
 
         // ---- the shader maker
@@ -32,6 +32,9 @@ namespace HienaDev.DevTools
             ("_HUE", "_UseHue", "Colour cycle", "The colours rotate through the rainbow"),
             ("_WOBBLE", "_UseWobble", "Wobble", "The picture wobbles: heat haze, underwater, magic"),
             ("_BILLBOARD", "_UseBillboard", "Face the camera", "A quad that always turns to face you (fires, sprites); not for particles"),
+            ("_TURN", "_UseTurn", "Turn, scale and slide", "Turns the texture by a progress value (0 to 1 is a full turn) or keeps it spinning; grows, shrinks or slides it. Drive Turned from a script for gauges, dials and radar sweeps"),
+            ("_FILL", "_UseFill", "Fill (progress bar)", "Shows only part of it: a health bar, a loading circle, a charge meter. Filled goes 0 to 1; left to right, bottom to top, round like a clock, or from the middle out"),
+            ("_RADAR", "_UseRadar", "Radar sweep", "A line spinning round the middle with a fading trail; blips (a texture) light up as it passes and fade after. Put a radar grid (Shapes page) as the texture"),
             ("_FLAG", "_UseFlag", "Flag", "Waves like cloth hanging from a pole on the texture's left edge, with light and dark folds (even on a flat quad). Best on a mesh with many vertices, like the Flag mesh"),
             ("_LAYERS", "_UseLayers", "Layers by height and slope", "Other textures on faces that point up (snow, moss, dust), higher up and lower down (rock over grass), with soft or hard edges"),
             ("_UNLIT", "_Unlit", "Unlit", "Ignores lights: glowing things, UI-like looks"),
@@ -215,7 +218,7 @@ namespace HienaDev.DevTools
         }
         /// <summary>A new material on HienaDev/Moving with this texture.</summary>
         public static Material MovingMaterial(Texture tex, int blend) { var m = new Material(Shader.Find("HienaDev/Moving")); m.SetTexture("_BaseMap", tex); Blend(m, blend); if (blend >= 2) m.SetFloat("_Cull", 0); return m; }
-        static readonly string[] PresetNames = { "Plain", "Conveyor", "River (flow)", "Lava floor", "Fire quad", "Force field", "Hologram", "Dissolve", "Flag", "Glowing runes", "Portal", "Toon water", "Snowy top", "Mountain bands" };
+        static readonly string[] PresetNames = { "Plain", "Conveyor", "River (flow)", "Lava floor", "Fire quad", "Force field", "Hologram", "Dissolve", "Flag", "Glowing runes", "Portal", "Toon water", "Snowy top", "Mountain bands", "Radar screen", "Loading circle", "Health bar", "Spinner" };
         void Preset(Material m, int i)
         {
             m.shaderKeywords = new string[0]; foreach (var f in ShFx) m.SetFloat(f.prop, 0); Blend(m, 0); m.SetColor("_BaseColor", Color.white); m.SetFloat("_Cull", 2); m_ShMesh = i == 3 || i == 11 ? 3 : i == 4 ? 0 : 1;
@@ -233,6 +236,10 @@ namespace HienaDev.DevTools
                 case 10: Fx(m, "_HUE", true); Fx(m, "_WOBBLE", true); Fx(m, "_UNLIT", true); Fx(m, "_RIM", true); m.SetVector("_Wobble", new Vector4(0.05f, 1.5f, 4, 0)); m.SetFloat("_HueSpeed", 0.15f); break;
                 case 12: Fx(m, "_LAYERS", true); m.SetFloat("_UseUp", 1); m.SetFloat("_UseHigh", 0); m.SetFloat("_UseLow", 0); m.SetTexture("_UpMap", null); m.SetColor("_UpColor", new Color(0.95f, 0.97f, 1f)); m.SetFloat("_UpAmount", 0.45f); m.SetFloat("_UpOnlyAbove", 0); m.SetFloat("_LayerBlend", 0.15f); m.SetFloat("_LayerNoise", 0.3f); break;
                 case 13: Fx(m, "_LAYERS", true); m.SetFloat("_UseUp", 1); m.SetFloat("_UseHigh", 1); m.SetFloat("_UseLow", 1); m.SetColor("_UpColor", new Color(0.95f, 0.97f, 1f)); m.SetFloat("_UpAmount", 0.45f); m.SetFloat("_UpOnlyAbove", 1); m.SetFloat("_UpFromY", 0.15f); m.SetColor("_HighColor", new Color(0.55f, 0.55f, 0.58f)); m.SetFloat("_HighY", 0.15f); m.SetColor("_LowColor", new Color(0.35f, 0.55f, 0.25f)); m.SetFloat("_LowY", -0.2f); m.SetFloat("_LayerBlend", 0.1f); m.SetFloat("_LayerNoise", 0.4f); m.SetColor("_BaseColor", new Color(0.58f, 0.47f, 0.34f)); m.SetTexture("_UpMap", null); m.SetTexture("_HighMap", null); m.SetTexture("_LowMap", null); break;
+                case 14: Fx(m, "_RADAR", true); Fx(m, "_UNLIT", true); m.SetColor("_BaseColor", new Color(0.15f, 0.55f, 0.25f)); m.SetColor("_RadarColor", new Color(0.3f, 1.6f, 0.5f)); m.SetFloat("_RadarSpeed", 0.25f); m.SetFloat("_RadarTrail", 0.25f); m.SetFloat("_RadarLine", 0.006f); m_ShMesh = 0; break;
+                case 15: Fx(m, "_FILL", true); Fx(m, "_UNLIT", true); Blend(m, 1); m.SetFloat("_Fill", 0.65f); m.SetFloat("_FillMode", 2); m.SetFloat("_FillSoft", 0.004f); m.SetColor("_FillEdgeColor", new Color(1.5f, 1.2f, 0.4f)); m.SetColor("_FillEmpty", new Color(0, 0, 0, 0)); m.SetColor("_BaseColor", new Color(1f, 0.8f, 0.3f)); m_ShMesh = 0; break;
+                case 16: Fx(m, "_FILL", true); Fx(m, "_UNLIT", true); m.SetFloat("_Fill", 0.7f); m.SetFloat("_FillMode", 0); m.SetFloat("_FillSoft", 0.003f); m.SetColor("_FillEdgeColor", new Color(1.2f, 1.6f, 1.2f)); m.SetColor("_FillEmpty", new Color(0.15f, 0.04f, 0.04f, 1)); m.SetColor("_BaseColor", new Color(0.3f, 0.9f, 0.35f)); m_ShMesh = 0; break;
+                case 17: Fx(m, "_TURN", true); Fx(m, "_UNLIT", true); Blend(m, 2); m.SetFloat("_TurnSpeed", 0.6f); m.SetFloat("_Turn", 0); m.SetFloat("_TurnScale", 1); m.SetVector("_TurnPivot", new Vector4(0.5f, 0.5f)); m.SetVector("_TurnSlide", Vector4.zero); m_ShMesh = 0; break;
                 case 11: Fx(m, "_WAVES", true); Fx(m, "_TOON", true); Fx(m, "_SCROLL", true); m.SetVector("_Scroll", new Vector4(0.02f, 0.05f, 0, 0)); m.SetColor("_BaseColor", new Color(0.35f, 0.7f, 0.95f)); m.SetVector("_Waves", new Vector4(0.12f, 2.5f, 1.5f, 0)); break;
             }
             m_ShBlend = Mathf.RoundToInt(m.GetFloat("_Surface"));
@@ -260,6 +267,18 @@ namespace HienaDev.DevTools
                     case "_PULSE": Col(m, "_EmissionColor", "Glow", true); Sl(m, "_PulseSpeed", "Pulses a second", 0, 5); Sl(m, "_PulseMin", "Lowest", 0, 1); break;
                     case "_DISSOLVE": Sl(m, "_Dissolve", "Dissolved", 0, 1); Sl(m, "_DissolveScale", "Size", 1, 40); Sl(m, "_DissolveEdge", "Edge", 0, 0.3f); Col(m, "_DissolveEdgeColor", "Edge colour", true); Sl(m, "_DissolveLoop", "By itself (speed)", 0, 5); break;
                     case "_HOLO": Col(m, "_HoloColor", "Colour", true); Sl(m, "_HoloLines", "Lines", 1, 200); Sl(m, "_HoloSpeed", "Line speed", -5, 5); Sl(m, "_HoloFlicker", "Flicker", 0, 1); break;
+                    case "_TURN":
+                        Sl(m, "_Turn", "Turned", 0, 1); Sl(m, "_TurnSpeed", "Spin by itself", -3, 3); Sl(m, "_TurnScale", "Size", 0.1f, 4); V2(m, "_TurnSlide", "Slide", 0, 1, -1, 1); V2(m, "_TurnPivot", "Turn round", 0, 1, 0, 1); break;
+                    case "_FILL":
+                        Sl(m, "_Fill", "Filled", 0, 1); { int fm = Mathf.RoundToInt(m.GetFloat("_FillMode")); int nf = GUILayout.Toolbar(fm, new[] { "\u2192", "\u2191", "Clock", "Out" }, EditorStyles.miniButton); if (nf != fm) m.SetFloat("_FillMode", nf); }
+                        bool bw = m.GetFloat("_FillBackwards") > 0.5f; bool nbw = EditorGUILayout.Toggle("Backwards", bw); if (nbw != bw) m.SetFloat("_FillBackwards", nbw ? 1 : 0);
+                        Sl(m, "_FillSoft", "Soft edge", 0, 0.3f); Col(m, "_FillEdgeColor", "Glowing edge", true); Col(m, "_FillEmpty", "Empty part", false);
+                        GUILayout.Label("In a script: material.SetFloat(\"_Fill\", health / maxHealth). The empty part is see-through when the material is Cut-out or See-through.", m_Hint); break;
+                    case "_RADAR":
+                        Col(m, "_RadarColor", "Sweep colour", true); Sl(m, "_RadarSpeed", "Turns a second", -2, 2); Sl(m, "_RadarTrail", "Trail length", 0.01f, 1); Sl(m, "_RadarLine", "Line width", 0, 0.05f);
+                        var pt = (Texture)EditorGUILayout.ObjectField(new GUIContent("Blips", "A texture that's white (or bright) where something is: it lights up as the sweep passes. Empty: no blips"), m.GetTexture("_PingMap"), typeof(Texture), false, GUILayout.Height(18)); if (pt != m.GetTexture("_PingMap")) m.SetTexture("_PingMap", pt);
+                        if (m.GetTexture("_PingMap")) { Col(m, "_PingColor", "Blip colour", true); Sl(m, "_PingFade", "Blips fade over", 0.02f, 1); }
+                        GUILayout.Label("Blips that move in the game need a small script instead (tell Claude).", m_Hint); break;
                     case "_FLAG":
                         V1(m, "_Flag", "Strength", 0, 0, 0.4f); V1(m, "_Flag", "Speed", 1, 0, 10); V1(m, "_Flag", "Waves", 2, 0.3f, 5); V1(m, "_Flag", "Droop", 3, 0, 1); Sl(m, "_FlagShade", "Fold shading", 0, 1.5f);
                         GUILayout.Label("The pole is the texture's left edge. A Unity Quad only has 4 corners, so it can't ripple: use the Flag mesh.", m_Hint);
@@ -341,7 +360,7 @@ namespace HienaDev.DevTools
         void ShaderView(Rect area, Event ev)
         {
             var m = ShMat(); EditorGUI.DrawRect(new Rect(area.x, area.y, area.width, 30), Panel); GUILayout.BeginArea(new Rect(area.x + 8, area.y + 5, area.width - 16, 22)); GUILayout.BeginHorizontal(); for (int i = 0; i < ShMeshes.Length; i++) if (Pill(ShMeshes[i], m_ShMesh == i)) m_ShMesh = i; GUILayout.FlexibleSpace(); GUILayout.Label("drag to turn, scroll to zoom", m_Hint);
-            if (Pill("\u2212", false, "Zoom out")) m_ShZoom = Mathf.Min(6, m_ShZoom * 1.25f); if (Pill("+", false, "Zoom in")) m_ShZoom = Mathf.Max(0.25f, m_ShZoom / 1.25f); if (Pill("Reset", false, "Back to the start view")) { m_ShZoom = 1; m_ShYaw = 30; m_ShPitch = 15; } GUILayout.EndHorizontal(); GUILayout.EndArea();
+            if (Pill("\u2212", false, "Zoom out")) m_ShZoom = Mathf.Min(6, m_ShZoom * 1.25f); if (Pill("+", false, "Zoom in")) m_ShZoom = Mathf.Max(0.25f, m_ShZoom / 1.25f); if (Pill("Reset", false, "Back to the start view")) { m_ShZoom = 1; m_ShYaw = 30; m_ShPitch = 15; } if (Pill("Turn by itself", m_ShAutoTurn, "Slowly turns the model (off: it only turns when you drag)")) m_ShAutoTurn = !m_ShAutoTurn; GUILayout.EndHorizontal(); GUILayout.EndArea();
             var view = new Rect(area.x, area.y + 30, area.width, area.height - 30); if (!m) return;
             int id = GUIUtility.GetControlID(FocusType.Passive); if (ev.type == EventType.ScrollWheel && view.Contains(ev.mousePosition)) { m_ShZoom = Mathf.Clamp(m_ShZoom * (1 + ev.delta.y * 0.04f), 0.25f, 6); ev.Use(); Repaint(); } if (ev.type == EventType.MouseDown && view.Contains(ev.mousePosition)) { if (ev.clickCount == 2) { m_ShZoom = 1; m_ShYaw = 30; m_ShPitch = 15; } GUIUtility.hotControl = id; ev.Use(); } if (ev.type == EventType.MouseDrag && GUIUtility.hotControl == id) { m_ShYaw += ev.delta.x * 0.5f; m_ShPitch = Mathf.Clamp(m_ShPitch + ev.delta.y * 0.5f, -80, 80); ev.Use(); } if (ev.type == EventType.MouseUp && GUIUtility.hotControl == id) { GUIUtility.hotControl = 0; ev.Use(); }
             if (ev.type != EventType.Repaint || view.width < 20 || view.height < 20) return;
@@ -349,7 +368,7 @@ namespace HienaDev.DevTools
             ApplyTextures(m); m.SetFloat("_HmUseTime", 1); m.SetFloat("_HmTime", (float)(EditorApplication.timeSinceStartup % 3600));
             var mesh = m_ShMesh == 5 ? FlagMesh() : Resources.GetBuiltinResource<Mesh>(ShMeshes[m_ShMesh] + ".fbx"); float dist = (m_ShMesh == 3 ? 16 : 3.2f) * m_ShZoom; var rot = Quaternion.Euler(m_ShPitch + (m_ShMesh == 3 ? 35 : 0), m_ShYaw, 0);
             m_ShPru.camera.backgroundColor = new Color(0.12f, 0.13f, 0.16f); m_ShPru.camera.transform.position = rot * new Vector3(0, 0, -dist); m_ShPru.camera.transform.rotation = rot; m_ShPru.lights[0].intensity = 1.1f; m_ShPru.lights[0].transform.rotation = Quaternion.Euler(40, 40, 0); m_ShPru.lights[1].intensity = 0.4f; m_ShPru.ambientColor = new Color(0.35f, 0.36f, 0.4f);
-            m_ShPru.BeginPreview(view, GUIStyle.none); m_ShPru.DrawMesh(mesh, Matrix4x4.TRS(Vector3.zero, m_ShMesh == 0 || m_ShMesh == 5 ? Quaternion.identity : Quaternion.Euler(0, (float)EditorApplication.timeSinceStartup * 10 % 360, 0), Vector3.one), m, 0); m_ShPru.Render(true); var tex = m_ShPru.EndPreview(); GUI.DrawTexture(view, tex, ScaleMode.StretchToFill, false);
+            m_ShPru.BeginPreview(view, GUIStyle.none); m_ShPru.DrawMesh(mesh, Matrix4x4.TRS(Vector3.zero, m_ShMesh == 0 || m_ShMesh == 5 || !m_ShAutoTurn ? Quaternion.identity : Quaternion.Euler(0, (float)EditorApplication.timeSinceStartup * 10 % 360, 0), Vector3.one), m, 0); m_ShPru.Render(true); var tex = m_ShPru.EndPreview(); GUI.DrawTexture(view, tex, ScaleMode.StretchToFill, false);
         }
     }
 }

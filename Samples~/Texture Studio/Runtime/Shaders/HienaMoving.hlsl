@@ -6,6 +6,8 @@ sampler2D _BaseMap, _DetailMap, _FlowMap, _EmissionMap, _UpMap, _HighMap, _LowMa
 float4 _UpMap_ST, _HighMap_ST, _LowMap_ST, _UpColor, _HighColor, _LowColor;
 float _UseUp, _UseHigh, _UseLow, _UpAmount, _HighY, _LowY, _LayerBlend, _LayerNoise, _LayerNoiseSize, _UpOnlyAbove, _UpFromY;
 float4 _Flag; float _FlagShade;
+float4 _TurnSlide, _TurnPivot, _FillEdgeColor, _FillEmpty; float _Turn, _TurnSpeed, _TurnScale, _Fill, _FillMode, _FillSoft, _FillBackwards;
+sampler2D _PingMap; float4 _RadarColor, _PingColor; float _RadarSpeed, _RadarTrail, _RadarLine, _PingFade;
 float4 _BaseMap_ST, _DetailMap_ST, _BaseColor, _Scroll, _Grid, _EmissionColor, _DissolveEdgeColor, _HoloColor, _Wind, _Waves, _RimColor, _Wobble;
 float _Cutoff, _DetailMix, _FPS, _FlipBlend, _FlowSpeed, _FlowStrength, _PulseSpeed, _PulseMin, _Dissolve, _DissolveScale, _DissolveEdge, _DissolveLoop, _HoloLines, _HoloSpeed, _HoloFlicker, _RimPower, _ToonSteps, _HueSpeed, _Surface;
 
@@ -43,6 +45,11 @@ float3 HmBend(float3 p, float t)
 float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float fresnel, out float3 glow)
 {
     float2 uv = uv0 * _BaseMap_ST.xy + _BaseMap_ST.zw; glow = 0;
+    #if defined(_TURN)
+        { // turn round a point (by a progress value and/or spinning), grow or shrink, slide
+            float a = (_Turn + t * _TurnSpeed) * 6.28318; float cs = cos(a), sn = sin(a); float2 q = uv - _TurnPivot.xy; q = float2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) / max(0.001, _TurnScale); uv = q + _TurnPivot.xy - _TurnSlide.xy;
+        }
+    #endif
     #if defined(_WOBBLE)
         uv += (float2(HmNoise(uv * _Wobble.z + t * _Wobble.y), HmNoise(uv * _Wobble.z - t * _Wobble.y + 17)) - 0.5) * _Wobble.x * 2;
     #endif
@@ -65,6 +72,16 @@ float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float 
         float4 d = tex2D(_DetailMap, uv0 * _DetailMap_ST.xy + _DetailMap_ST.zw + _Scroll.zw * t); c.rgb = lerp(c.rgb, c.rgb * d.rgb * 2, _DetailMix * d.a);
     #endif
     c *= _BaseColor;
+    #if defined(_RADAR)
+        {
+            // a line turning round the middle with a fading trail; blips light up as it passes and fade after
+            float2 rp = uv0 - 0.5; float rr = length(rp); float ang = frac(atan2(rp.y, rp.x) / 6.28318 + 1); float sweep = frac(t * _RadarSpeed);
+            float behind = frac(sweep - ang + 1); if (_RadarSpeed < 0) behind = 1 - behind; // 0 on the line, growing behind it
+            float inside = step(rr, 0.5); float trail = behind < _RadarTrail ? pow(1 - behind / _RadarTrail, 2) : 0; float lw = _RadarLine / max(rr, 1e-4) / 6.28318;
+            float sline = lw > 0 ? saturate(1 - min(behind, 1 - behind) / lw) : 0; glow += _RadarColor.rgb * max(trail * 0.6, sline) * inside;
+            float4 pm = tex2D(_PingMap, uv0); float blip = max(pm.r, max(pm.g, pm.b)) * pm.a; glow += _PingColor.rgb * blip * pow(saturate(1 - behind / _PingFade), 1.5) * inside;
+        }
+    #endif
     #if defined(_FLAG)
         { float2 fw = HmFlagWave(uv0, t); float amp = max(1e-3, _Flag.x * (0.15 + uv0.x) / 1.15); c.rgb *= max(0, 1 + _FlagShade * (clamp(-fw.y * 0.3, -0.55, 0.55) + clamp(fw.x / amp, -1, 1) * 0.2)); }
     #endif
@@ -91,6 +108,15 @@ float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float 
     #endif
     #if defined(_RIM)
         glow += _RimColor.rgb * pow(fresnel, _RimPower);
+    #endif
+    #if defined(_FILL)
+        { // a progress bar: how far along each spot is (0..1), against how much is filled
+            float2 fp = uv0 - 0.5; float along;
+            if (_FillMode < 0.5) along = uv0.x; else if (_FillMode < 1.5) along = uv0.y; else if (_FillMode < 2.5) along = frac(atan2(fp.x, fp.y) / 6.28318 + 1); else along = length(fp) / 0.7071;
+            if (_FillBackwards > 0.5) along = 1 - along; float fill = saturate(_Fill); float sw = max(_FillSoft, 1e-4);
+            float on = fill >= 1 ? 1 : fill <= 0 ? 0 : 1 - smoothstep(fill - sw, fill + sw, along); c = lerp(_FillEmpty, c, on);
+            glow += _FillEdgeColor.rgb * saturate(1 - abs(along - fill) / max(sw * 3, 0.004)) * step(0.001, fill) * step(fill, 0.999);
+        }
     #endif
     return c;
 }

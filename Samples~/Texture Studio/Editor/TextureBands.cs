@@ -91,10 +91,12 @@ namespace HienaDev.DevTools
     [Serializable]
     public class GlowStep : TextureStep, IPaintable
     {
-        public List<TextureHeal.Stroke> strokes = new List<TextureHeal.Stroke>(); public float brush = 0.05f, tolerance = 0.12f, soft = 0.3f, bright = 0.75f, strength = 2f, spread = 0.15f; public List<Color> colours = new List<Color>(); public bool byBright, own = true; public Color colour = new Color(0.3f, 0.9f, 1f); public float hot = 0.4f;
+        public List<TextureHeal.Stroke> strokes = new List<TextureHeal.Stroke>(); public float brush = 0.05f, tolerance = 0.12f, soft = 0.3f, bright = 0.75f, strength = 2f, spread = 0.15f; public List<Color> colours = new List<Color>(); public bool byBright, own = true; public bool byColourful, notBackground; public float colourful = 0.2f, bgTolerance = 0.2f;
+        /// <summary>(the window fills this in) saves just the glow map, next to the texture</summary>
+        public static Action SaveGlowOnly; public Color colour = new Color(0.3f, 0.9f, 1f); public float hot = 0.4f;
         [NonSerialized] public bool picking; public List<GlowPart> parts = new List<GlowPart>(); public int sel = -1;
         public GlowPart Sel => sel >= 0 && sel < parts.Count ? parts[sel] : null;
-        public override string Title => "Glow";
+        public override string Title => "Glow (emission map)";
         public override string Blurb => "Parts that give light: lamps, runes, lava, screens";
         public override string Explain => "Brush on the left picture where it should glow (right-drag takes it away), or let it find the parts by colour or brightness. The picture itself doesn't change: saving makes a glow map and sets the material up. It only shines in the game where Bloom is on. To make it pulse or flicker, put a Glow Mover on the object.";
         public override string Summary => (colours.Count > 0 ? colours.Count + (colours.Count == 1 ? " colour" : " colours") + (strokes.Count > 0 || byBright ? ", " : "") : "") + (byBright ? "bright parts" + (strokes.Count > 0 ? ", " : "") : "") + (strokes.Count > 0 ? "painted" : "") + (colours.Count == 0 && !byBright && strokes.Count == 0 ? parts.Count == 0 ? "nothing yet" : "" : parts.Count > 0 ? ", " : "") + string.Join(", ", parts.Select(q => q.Name.ToLowerInvariant()).Take(3));
@@ -105,12 +107,23 @@ namespace HienaDev.DevTools
         public bool Painting => true;
         public string PaintLabel => Sel != null && Sel.Drag ? "DRAG: " + Sel.Name.ToUpper() : Sel != null && Sel.Click ? "CLICK: " + Sel.Name.ToUpper() : picking ? "CLICK A COLOUR THAT SHOULD GLOW" : "BRUSH WHERE IT SHOULD GLOW";
         public Color PaintColour => new Color(0.3f, 0.95f, 1f, 0.35f);
-        public bool Any => strokes.Count > 0 || colours.Count > 0 || byBright || parts.Any(q => q.on);
+        public bool Any => strokes.Count > 0 || colours.Count > 0 || byBright || byColourful || notBackground || parts.Any(q => q.on);
         public override void Prepare() { Keys(); foreach (var q in parts) q.Prepare(); }
 
         public override bool Settings()
         {
             bool ch = false; var wr = GUILayoutUtility.GetRect(10, 1, GUILayout.ExpandWidth(true)); if (Event.current.type == EventType.Layout) s_W = s_WNext; else if (Event.current.type == EventType.Repaint && wr.width > 50 && s_WNext != wr.width) { s_WNext = wr.width; }
+            EditorGUILayout.LabelField("Quick: what in the picture glows", EditorStyles.miniBoldLabel);
+            EditorGUILayout.BeginHorizontal();
+            if (QuickButton(notBackground, "Everything but the background", "Finds the colour most of the picture is (the background) and makes everything else glow: lines on a dark grid, neon signs, lit windows")) { notBackground = !notBackground; ch = true; }
+            if (QuickButton(byColourful, "Colourful parts", "Strong colours glow, greys and blacks don't")) { byColourful = !byColourful; ch = true; }
+            EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal();
+            if (QuickButton(byBright, "Bright parts", "Everything brighter than a level glows")) { byBright = !byBright; ch = true; }
+            if (QuickButton(picking, "Pick a colour", "Then click a colour on the left picture: everything that colour glows")) { picking = !picking; }
+            EditorGUILayout.EndHorizontal();
+            if (notBackground) ch |= Slider(ref bgTolerance, "Background tolerance", "How different from the background a colour must be to glow", 0.02f, 0.6f);
+            if (byColourful) ch |= Slider(ref colourful, "More colourful than", "", 0.05f, 0.95f);
+            EditorGUILayout.Space(2);
             EditorGUILayout.LabelField("Add something that glows", EditorStyles.miniBoldLabel); float x = 0; EditorGUILayout.BeginHorizontal();
             foreach (var a in GlowPart.All) { float w = EditorStyles.miniButton.CalcSize(new GUIContent(a.name)).x + 2; if (x + w > s_W && x > 0) { GUILayout.FlexibleSpace(); EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(); x = 0; } x += w + 2; if (GUILayout.Button(new GUIContent(a.name, a.tip), EditorStyles.miniButton, GUILayout.Width(w))) { var q = new GlowPart { kind = a.kind, seed = UnityEngine.Random.Range(1, 9999) }; if (a.kind == GlowPart.Kind.Line || a.kind == GlowPart.Kind.Box) q.thick = 0.15f; if (a.kind == GlowPart.Kind.Text) q.art.text.text = "EXIT"; parts.Add(q); sel = parts.Count - 1; ch = true; } }
             GUILayout.FlexibleSpace(); EditorGUILayout.EndHorizontal(); int gone = -1;
@@ -127,24 +140,33 @@ namespace HienaDev.DevTools
             var bg = GUI.backgroundColor; if (picking) GUI.backgroundColor = new Color(0.45f, 0.95f, 1f); if (GUILayout.Button(new GUIContent(picking ? "Click on the picture..." : "Pick from the picture", "Then click a colour on the left picture. Click a colour here to take it out"), GUILayout.Height(22))) picking = !picking; GUI.backgroundColor = bg; EditorGUILayout.EndHorizontal();
             if (rem >= 0) { colours.RemoveAt(rem); ch = true; }
             if (colours.Count > 0) ch |= Slider(ref tolerance, "How alike", "How different a colour may be and still glow", 0.01f, 0.5f);
-            ch |= Toggle(ref byBright, "The bright parts", "Everything brighter than this glows"); if (byBright) ch |= Slider(ref bright, "Brighter than", "", 0.1f, 0.99f);
+            if (byBright) ch |= Slider(ref bright, "Brighter than", "", 0.1f, 0.99f);
             ch |= Slider(ref soft, "Soft edge", "", 0f, 1f);
             EditorGUILayout.LabelField("Its light", EditorStyles.miniBoldLabel); int o = own ? 0 : 1; if (Choice(ref o, "The texture's colours", "One colour")) { own = o == 0; ch = true; }
             if (!own) { var c = EditorGUILayout.ColorField("Colour", colour); if (c != colour) { colour = c; ch = true; } }
             ch |= Slider(ref hot, "Hot middle", "The strongest parts go white, like real light does", 0f, 1f);
             ch |= Slider(ref strength, "Strength", "How much light it gives in the game (over 1 is what Bloom picks up)", 0.2f, 12f);
+            EditorGUILayout.Space(4); using (new EditorGUI.DisabledScope(!Any || SaveGlowOnly == null)) if (GUILayout.Button(new GUIContent("Save only the glow map", "Just the emission map (a PNG next to your texture): plug it into any material's Emission"), GUILayout.Height(24))) SaveGlowOnly?.Invoke();
             return ch;
         }
         static float s_W = 290, s_WNext = 300f;
+        static bool QuickButton(bool on, string label, string tip) { var bg = GUI.backgroundColor; if (on) GUI.backgroundColor = new Color(0.45f, 0.95f, 1f); bool r = GUILayout.Button(new GUIContent((on ? "✓ " : "") + label, tip), EditorStyles.miniButton, GUILayout.Height(22)); GUI.backgroundColor = bg; return r; }
+        /// <summary>The colour most of the picture is (counted in coarse bins on a small copy).</summary>
+        static Color Background(Pixels p)
+        {
+            var bins = new Dictionary<int, (int n, Color sum)>(); int step = Mathf.Max(1, p.c.Length / 20000);
+            for (int i = 0; i < p.c.Length; i += step) { var c = p.c[i]; int k = Mathf.Clamp((int)(c.r * 12), 0, 11) * 144 + Mathf.Clamp((int)(c.g * 12), 0, 11) * 12 + Mathf.Clamp((int)(c.b * 12), 0, 11); bins.TryGetValue(k, out var b); bins[k] = (b.n + 1, b.sum + c); }
+            var best = bins.OrderByDescending(q => q.Value.n).First().Value; return best.sum / best.n;
+        }
         public override Pixels Run(Pixels p, TextureRun run) => p;
 
         /// <summary>How much every spot glows, 0..1.</summary>
-        [Serializable] class Key { public List<TextureHeal.Stroke> strokes; public List<Color> colours; public float tolerance, soft, bright; public bool byBright; }
-        [NonSerialized] string m_Key; public void Keys() { m_Key = "base" + JsonUtility.ToJson(new Key { strokes = strokes, colours = colours, tolerance = tolerance, soft = soft, bright = bright, byBright = byBright }); }
+        [Serializable] class Key { public List<TextureHeal.Stroke> strokes; public List<Color> colours; public float tolerance, soft, bright, colourful, bgTolerance; public bool byBright, byColourful, notBackground; }
+        [NonSerialized] string m_Key; public void Keys() { m_Key = "base" + JsonUtility.ToJson(new Key { strokes = strokes, colours = colours, tolerance = tolerance, soft = soft, bright = bright, byBright = byBright, colourful = colourful, bgTolerance = bgTolerance, byColourful = byColourful, notBackground = notBackground }); }
         public float[] Mask(Pixels p) => GlowPart.Cached((m_Key ?? "nokey" + Guid.NewGuid()) + "|" + GlowPart.Id(p) + "|" + p.w + "x" + p.h, () => Made(p));
         float[] Made(Pixels p)
         {
-            var m = new float[p.c.Length]; var labs = new List<Vector3>(); foreach (var c in colours) labs.Add(TexturePalette.Lab(c));
+            var m = new float[p.c.Length]; var labs = new List<Vector3>(); foreach (var c in colours) labs.Add(TexturePalette.Lab(c)); var bgLab = notBackground ? TexturePalette.Lab(Background(p)) : Vector3.zero;
             TextureOps.Rows(p.h, y =>
             {
                 for (int x = 0; x < p.w; x++)
@@ -152,6 +174,8 @@ namespace HienaDev.DevTools
                     int i = y * p.w + x; float v = 0; var c = p.c[i]; float edge = 0.015f + soft * 0.1f;
                     if (labs.Count > 0) { var l = TexturePalette.Lab(c); foreach (var k in labs) { var d = l - k; d.x *= 0.6f; v = Mathf.Max(v, Mathf.SmoothStep(1, 0, Mathf.Clamp01((d.magnitude - tolerance * 0.6f) / edge + 0.5f))); } }
                     if (byBright) v = Mathf.Max(v, Mathf.SmoothStep(0, 1, Mathf.Clamp01((Pixels.Lum(c) - bright) / (0.02f + soft * 0.25f) + 0.5f)));
+                    if (byColourful) { float sat = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b)); v = Mathf.Max(v, Mathf.SmoothStep(0, 1, Mathf.Clamp01((sat - colourful) / (0.02f + soft * 0.25f) + 0.5f))); }
+                    if (notBackground) { var d = TexturePalette.Lab(c) - bgLab; d.x *= 0.8f; v = Mathf.Max(v, Mathf.SmoothStep(0, 1, Mathf.Clamp01((d.magnitude - bgTolerance * 0.5f) / (0.01f + soft * 0.1f) + 0.5f))); }
                     m[i] = v;
                 }
             });

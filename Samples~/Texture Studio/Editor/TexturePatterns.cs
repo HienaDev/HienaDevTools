@@ -21,7 +21,7 @@ namespace HienaDev.DevTools
         static Color Mul(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, 1);
         static Color Mix(Color a, Color b, float t) => Color.Lerp(a, b, Mathf.Clamp01(t));
         // the nearest two points of a jittered grid: distance, the edge between them, which one
-        static void Cells(float px, float py, int n, int ny, float jitter, int seed, out float d1, out float edge, out int id, out Vector2 to)
+        internal static void Cells(float px, float py, int n, int ny, float jitter, int seed, out float d1, out float edge, out int id, out Vector2 to)
         {
             int cx = Mathf.FloorToInt(px), cy = Mathf.FloorToInt(py); d1 = 99; id = 0; to = Vector2.zero; Vector2 best = Vector2.zero; int bi = 0, bj = 0;
             for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { int x = W(cx + i, n), y = W(cy + j, ny); var q = new Vector2(cx + i + 0.5f + (H(x, y, seed) - 0.5f) * jitter - px, cy + j + 0.5f + (H(x, y, seed + 7) - 0.5f) * jitter - py); float d = q.sqrMagnitude; if (d < d1) { d1 = d; best = q; bi = i; bj = j; id = x * 73 + y * 1009; } }

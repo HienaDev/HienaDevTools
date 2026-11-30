@@ -65,6 +65,27 @@ Shader "HienaDev/Moving"
 
         [Toggle(_BILLBOARD)] _UseBillboard ("Face the camera", Float) = 0
 
+        [Toggle(_TURN)] _UseTurn ("Turn, scale and slide", Float) = 0
+        _Turn ("Turned (0 to 1 is a full turn)", Range(0, 1)) = 0
+        _TurnSpeed ("Spin by itself (turns a second)", Float) = 0
+        _TurnScale ("Size", Float) = 1
+        _TurnSlide ("Slide (x, y)", Vector) = (0, 0, 0, 0)
+        _TurnPivot ("Turn round (u, v)", Vector) = (0.5, 0.5, 0, 0)
+        [Toggle(_FILL)] _UseFill ("Fill (progress bar)", Float) = 0
+        _Fill ("Filled", Range(0, 1)) = 0.6
+        _FillMode ("How (0 left to right, 1 bottom to top, 2 round like a clock, 3 from the middle out)", Float) = 0
+        _FillSoft ("Soft edge", Range(0, 0.3)) = 0.01
+        [HDR] _FillEdgeColor ("Glowing edge", Color) = (0, 0, 0, 1)
+        _FillEmpty ("Empty part", Color) = (0, 0, 0, 0)
+        [Toggle] _FillBackwards ("Backwards", Float) = 0
+        [Toggle(_RADAR)] _UseRadar ("Radar sweep", Float) = 0
+        [HDR] _RadarColor ("Sweep colour", Color) = (0.3, 1.6, 0.5, 1)
+        _RadarSpeed ("Turns a second", Float) = 0.25
+        _RadarTrail ("Trail length (part of a turn)", Range(0.01, 1)) = 0.25
+        _RadarLine ("Line width", Range(0, 0.05)) = 0.006
+        _PingMap ("Blips (white where something is)", 2D) = "black" {}
+        [HDR] _PingColor ("Blip colour", Color) = (0.6, 2.5, 0.8, 1)
+        _PingFade ("Blips fade over (part of a turn)", Range(0.02, 1)) = 0.6
         [Toggle(_FLAG)] _UseFlag ("Flag", Float) = 0
         _Flag ("Strength, speed, waves, droop", Vector) = (0.14, 3.5, 1.6, 0.12)
         _FlagShade ("Fold shading", Range(0, 1.5)) = 0.7
@@ -124,6 +145,9 @@ Shader "HienaDev/Moving"
             #pragma shader_feature_local _BILLBOARD
             #pragma shader_feature_local _LAYERS
             #pragma shader_feature_local _FLAG
+            #pragma shader_feature_local _RADAR
+            #pragma shader_feature_local _TURN
+            #pragma shader_feature_local _FILL
             #pragma shader_feature_local _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -185,6 +209,9 @@ Shader "HienaDev/Moving"
             #pragma shader_feature_local _BILLBOARD
             #pragma shader_feature_local _LAYERS
             #pragma shader_feature_local _FLAG
+            #pragma shader_feature_local _RADAR
+            #pragma shader_feature_local _TURN
+            #pragma shader_feature_local _FILL
             #pragma shader_feature_local _ALPHATEST_ON
             #include "UnityCG.cginc"
             #include "HienaMoving.hlsl"

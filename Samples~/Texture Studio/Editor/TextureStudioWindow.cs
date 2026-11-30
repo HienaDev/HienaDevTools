@@ -16,7 +16,7 @@ namespace HienaDev.DevTools
     /// </summary>
     public partial class TextureStudioWindow : EditorWindow
     {
-        enum Page { Edit, Shrink, Pack, Library, Decals, Patterns, Paint, Atlas, Moving }
+        enum Page { Edit, Shrink, Pack, Library, Decals, Patterns, Paint, Atlas, Moving, Shapes }
         enum View { Compare, After, Before, Normal, Height, Mask, SideBySide, Model, Glow }
 
         [SerializeField] Page m_Page = Page.Edit;
@@ -76,7 +76,7 @@ namespace HienaDev.DevTools
             T("FIX", () => new PaintOutStep()), T("MIX", () => new MixStep()), T("MIX", () => new StickerStep()), T("MIX", () => new GlowStep()),
             T("LOOK", () => new ColourStep()), T("LOOK", () => new RecolourStep()), T("LOOK", () => new LikeStep()), T("LOOK", () => new PaletteStep { colours = TexturePalette.ReadyColours(0), paletteName = TexturePalette.Ready[0].name }), T("LOOK", () => new DirtStep()), T("LOOK", () => new EdgeWearStep()), T("LOOK", () => new CrunchStep()),
             T("LOOK", () => new SharpenStep()), T("LOOK", () => new BlurStep()), T("LOOK", () => new PixelArtStep()),
-            T("SIZE AND SHAPE", () => new ResizeStep()), T("SIZE AND SHAPE", () => new FlipTurnStep()), T("SIZE AND SHAPE", () => new WarpStep()), T("SIZE AND SHAPE", () => new MirrorStep()), T("SIZE AND SHAPE", () => new PolarStep()),
+            T("SIZE AND SHAPE", () => new CropStep()), T("SIZE AND SHAPE", () => new ResizeStep()), T("SIZE AND SHAPE", () => new FlipTurnStep()), T("SIZE AND SHAPE", () => new WarpStep()), T("SIZE AND SHAPE", () => new MirrorStep()), T("SIZE AND SHAPE", () => new PolarStep()),
             T("RETRO AND STYLE", () => new DitherStep()), T("RETRO AND STYLE", () => new HalftoneStep()), T("RETRO AND STYLE", () => new ScanlinesStep()), T("RETRO AND STYLE", () => new VhsStep()), T("RETRO AND STYLE", () => new InkStep()), T("RETRO AND STYLE", () => new PaintStep()), T("RETRO AND STYLE", () => new MosaicStep()),
             T("AGE IT", () => new RustStep()), T("AGE IT", () => new GrowthStep()), T("AGE IT", () => new CracksStep()), T("AGE IT", () => new ScratchesStep()), T("AGE IT", () => new DripsStep()), T("AGE IT", () => new StainsStep()),
             T("COLOUR", () => new GradientMapStep()), T("COLOUR", () => new LevelsStep()), T("COLOUR", () => new DuotoneStep()),
@@ -120,7 +120,7 @@ namespace HienaDev.DevTools
         void OnEnable()
         { UseMetal();
             Undo.undoRedoPerformed += OnUndo;
-            DecalPlacer.Changed += Repaint; ScenePainter.Changed += Repaint; PaletteStep.Source = () => Source(); PaletteStep.Poke = () => { Changed(true); Repaint(); };
+            DecalPlacer.Changed += Repaint; ScenePainter.Changed += Repaint; PaletteStep.Source = () => Source(); PaletteStep.Poke = () => { Changed(true); Repaint(); }; GlowStep.SaveGlowOnly = SaveGlowOnly;
             wantsMouseMove = true;
             if (m_Steps == null) m_Steps = new List<TextureStep>();
             m_Steps.RemoveAll(s => s == null);
@@ -249,7 +249,7 @@ namespace HienaDev.DevTools
         void Update()
         {
             if (m_Page == Page.Patterns && (m_PatTask != null && m_PatTask.IsCompleted)) Repaint();
-            if (m_Page == Page.Moving) MovingTick();
+            if (m_Page == Page.Moving) MovingTick(); if (m_Page == Page.Shapes && m_ShpTask != null) ShapesTick();
             if (m_Page != Page.Edit) return; TilesTick();
             if (m_HoverTool != null && mouseOverWindow != this) { m_HoverTool = null; Repaint(); }
             Hover();
@@ -416,6 +416,7 @@ namespace HienaDev.DevTools
             else if (m_Page == Page.Patterns) PatternsPage(body);
             else if (m_Page == Page.Paint) PaintPage(body);
             else if (m_Page == Page.Moving) MovingPage(body);
+            else if (m_Page == Page.Shapes) ShapesPage(body);
             else
             {
                 GUILayout.BeginArea(new Rect(body.x + 10, body.y + 6, body.width - 20, body.height - 10));
@@ -437,6 +438,7 @@ namespace HienaDev.DevTools
             if (Pill("Edit a texture", m_Page == Page.Edit, "Make it loop, hide the repeat, change its look, then save it (and its maps)")) m_Page = Page.Edit;
             if (Pill("Shrink many", m_Page == Page.Shrink, "Make lots of textures smaller in the build at once")) { if (m_Page != Page.Shrink) m_Rows = null; m_Page = Page.Shrink; }
             if (Pill("Patterns", m_Page == Page.Patterns, "Make bricks, planks, tiles, stones... from sliders, with no photo")) m_Page = Page.Patterns;
+            if (Pill("Shapes", m_Page == Page.Shapes, "Simple black and white shapes and patterns: grids, radar grids, dots, stripes, gradients, noise...")) m_Page = Page.Shapes;
             if (Pill("Moving & shaders", m_Page == Page.Moving, "Flipbooks (fire, caustics, lava...), flow maps and a shader maker for moving materials")) m_Page = Page.Moving;
             if (Pill("Paint", m_Page == Page.Paint, "Brush moss, dirt or snow onto things in the scene")) m_Page = Page.Paint;
             if (Pill("Decals", m_Page == Page.Decals, "Make blood, posters and bullet holes, and stick them on things in the scene")) m_Page = Page.Decals;
@@ -735,6 +737,11 @@ namespace HienaDev.DevTools
             m_SaveScroll = GUILayout.BeginScrollView(m_SaveScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             GUILayout.Label("WHAT SAVE MAKES", m_Head);
             GUILayout.BeginHorizontal();
+            bool only = !m_SaveNormal && !m_SaveHeight && !m_SaveMask && !m_MakeMaterial;
+            if (GUILayout.Toggle(only, new GUIContent("Just the texture", "Only the picture itself (a PNG): no normal map, no other maps, no material"), EditorStyles.miniButtonLeft) && !only) { m_SaveNormal = m_SaveHeight = m_SaveMask = m_MakeMaterial = false; }
+            if (GUILayout.Toggle(!only && m_MakeMaterial, new GUIContent("Texture + material", "The picture, its normal and AO maps, and a material using them"), EditorStyles.miniButtonRight) && (only || !m_MakeMaterial)) { m_SaveNormal = m_SaveMask = m_MakeMaterial = true; }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
             bool n = Check(m_SaveNormal, "Normal map", "Bumps for lighting: bright parts come out raised");
             bool h = Check(m_SaveHeight, "Height map", "Greyscale height: the material uses it for depth (parallax), and terrain can too. See it with the Height button over the picture");
             GUILayout.EndHorizontal();
@@ -1003,6 +1010,19 @@ namespace HienaDev.DevTools
             return z;
         }
 
+        /// <summary>Just the glow (emission) map, next to the texture being edited: runs the steps at full size and saves the glow step's map.</summary>
+        void SaveGlowOnly()
+        {
+            var glow = GlowOn; var src = Source(); if (glow == null || src == null) return;
+            try
+            {
+                EditorUtility.DisplayProgressBar("Texture Studio", "Making the glow map...", 0.2f); var p = src.Copy(); foreach (var s in m_Steps.Where(s => s.on)) { s.Prepare(); p = TextureBands.Run(s, p, TextureRun.Final, m_Bands); }
+                glow.Prepare(); var map = glow.Map(p); var sp = AssetDatabase.GetAssetPath(m_Source); var dir = sp.StartsWith("Assets/") ? System.IO.Path.GetDirectoryName(sp).Replace('\\', '/') : "Assets";
+                var path = AssetDatabase.GenerateUniqueAssetPath(dir + "/" + (m_Source ? m_Source.name : "Texture") + "_Glow.png"); var t = Pixels.SaveAt(map, path, m_Source, false, false);
+                EditorGUIUtility.PingObject(t); ShowNotification(new GUIContent("Saved " + System.IO.Path.GetFileName(path)));
+            }
+            finally { EditorUtility.ClearProgressBar(); }
+        }
         Pixels Source()
         {
             if (!m_Source) return null;

@@ -497,4 +497,110 @@ namespace HienaDev.DevTools
             return o;
         }
     }
+
+    // ==================================================================== crop
+
+    /// <summary>Cuts out part of the picture and/or cuts it into a shape: a square, circle, rounded box, hexagon, star,
+    /// heart... or the shape of another texture. Outside the shape is see-through (or a colour), with a soft edge and an
+    /// optional outline.</summary>
+    [Serializable]
+    public class CropStep : TextureStep
+    {
+        public float cx = 0.5f, cy = 0.5f, w = 1, h = 1; public int aspect = 1, shape = 2, sides = 6, points = 5; public float round = 0.25f, inner = 0.45f, turn, feather, outline; public Color outlineColour = Color.white, fill = new Color(0, 0, 0, 0); public bool cut = true;
+        public Texture2D maskTex; [NonSerialized] Pixels m_Mask;
+        static readonly string[] Aspects = { "Free", "Square", "4:3", "3:4", "16:9", "2:1" }; static readonly float[] Ratios = { 0, 1, 4 / 3f, 3 / 4f, 16 / 9f, 2 };
+        public static readonly string[] Shapes = { "Rectangle", "Rounded", "Circle", "Polygon", "Diamond", "Star", "Heart", "Texture" };
+        public override string Title => "Crop and shape";
+        public override string Blurb => "Cut it square, round, or any shape";
+        public override string Explain => "Keeps part of the picture (where and how big) and cuts it into a shape: rectangle, rounded box, circle, polygon (triangle, hexagon...), diamond, star, heart, or the shape of another texture (its see-through or dark parts are cut away). Outside the shape is see-through, or a colour.";
+        public override string Summary => Shapes[Mathf.Clamp(shape, 0, Shapes.Length - 1)].ToLower() + (aspect > 0 ? ", " + Aspects[aspect] : "") + (cut && (w < 1 || h < 1 || aspect > 0) ? ", cut out" : "");
+        public override Color Tint => new Color(0.55f, 0.8f, 0.75f);
+        public override bool SameSize => !cut;
+        public override TextureStep Demo() => new CropStep { shape = 6, aspect = 1, w = 0.8f, h = 0.8f };
+        public override void Prepare() { m_Mask = maskTex ? Pixels.ReadCached(maskTex) : null; }
+
+        /// <summary>The kept area in pixels (left, bottom, width, height), with the shape's proportions applied.</summary>
+        RectInt Area(int pw, int ph)
+        {
+            float W = Mathf.Clamp01(w) * pw, H = Mathf.Clamp01(h) * ph; float r = Ratios[Mathf.Clamp(aspect, 0, Ratios.Length - 1)];
+            if (r > 0) { if (W / H > r) W = H * r; else H = W / r; }
+            int iw = Mathf.Clamp(Mathf.RoundToInt(W), 1, pw), ih = Mathf.Clamp(Mathf.RoundToInt(H), 1, ph);
+            int x0 = Mathf.Clamp(Mathf.RoundToInt(cx * pw - iw / 2f), 0, pw - iw), y0 = Mathf.Clamp(Mathf.RoundToInt(cy * ph - ih / 2f), 0, ph - ih); return new RectInt(x0, y0, iw, ih);
+        }
+        public override Vector2Int SizeAfter(Vector2Int z) { if (!cut) return z; var a = Area(z.x, z.y); return new Vector2Int(a.width, a.height); }
+
+        public override bool Settings()
+        {
+            bool ch = false; EditorGUILayout.LabelField("Shape", EditorStyles.miniBoldLabel);
+            int s = shape; s = GUILayout.SelectionGrid(s, Shapes, 4, EditorStyles.miniButton); if (s != shape) { shape = s; if (shape == 2 && aspect == 0) aspect = 1; ch = true; }
+            if (shape == 1) ch |= Slider(ref round, "Corner roundness", "", 0, 1);
+            if (shape == 3) { ch |= IntSlider(ref sides, "Sides", "3 is a triangle, 6 a hexagon", 3, 12); }
+            if (shape == 5) { ch |= IntSlider(ref points, "Points", "", 3, 12); ch |= Slider(ref inner, "Thinness", "How deep the dips between the points go", 0.1f, 0.9f); }
+            if (shape == 7) { var t = (Texture2D)EditorGUILayout.ObjectField(new GUIContent("Shape from", "Its see-through parts (or dark parts, if it has no see-through) are cut away"), maskTex, typeof(Texture2D), false); if (t != maskTex) { maskTex = t; Prepare(); ch = true; } }
+            if (shape >= 3 && shape != 7) ch |= Slider(ref turn, "Turn", "", -180, 180);
+            EditorGUILayout.LabelField("Proportions", EditorStyles.miniBoldLabel); int a = aspect; a = GUILayout.Toolbar(a, Aspects, EditorStyles.miniButton); if (a != aspect) { aspect = a; ch = true; }
+            EditorGUILayout.LabelField("What part of the picture", EditorStyles.miniBoldLabel);
+            ch |= Slider(ref w, "Width", "How much of the picture's width it keeps", 0.02f, 1); ch |= Slider(ref h, "Height", "How much of the picture's height it keeps", 0.02f, 1);
+            ch |= Slider(ref cx, "Left / right", "Where the kept part sits", 0, 1); ch |= Slider(ref cy, "Down / up", "", 0, 1);
+            GUILayout.BeginHorizontal(); if (GUILayout.Button("Middle", EditorStyles.miniButton)) { cx = cy = 0.5f; ch = true; } if (GUILayout.Button("Whole picture", EditorStyles.miniButton)) { cx = cy = 0.5f; w = h = 1; ch = true; } GUILayout.EndHorizontal();
+            EditorGUILayout.LabelField("Edge", EditorStyles.miniBoldLabel);
+            ch |= Slider(ref feather, "Softness", "A soft fade at the edge (0: crisp)", 0, 0.5f); ch |= Slider(ref outline, "Outline", "A border round the shape", 0, 0.2f);
+            if (outline > 0) { var oc = EditorGUILayout.ColorField(new GUIContent("Outline colour"), outlineColour, true, true, false); if (oc != outlineColour) { outlineColour = oc; ch = true; } }
+            var f = EditorGUILayout.ColorField(new GUIContent("Outside", "See-through by default; give it some opacity for a background colour"), fill, true, true, false); if (f != fill) { fill = f; ch = true; }
+            ch |= Toggle(ref cut, "Cut the picture to that part", "On: the texture becomes just the kept part (smaller). Off: same size, everything outside the shape is cleared");
+            return ch;
+        }
+
+        /// <summary>How far outside the shape a spot is (q: -1 to 1 across the kept part; below 0 is inside).</summary>
+        public float Dist(Vector2 q)
+        {
+            if (shape >= 3 && shape <= 6 && turn != 0) { float a = -turn * Mathf.Deg2Rad, c = Mathf.Cos(a), s = Mathf.Sin(a); q = new Vector2(c * q.x - s * q.y, s * q.x + c * q.y); }
+            switch (shape)
+            {
+                case 0: return Mathf.Max(Mathf.Abs(q.x), Mathf.Abs(q.y)) - 1;
+                case 1: { float r = Mathf.Clamp(round, 0.0001f, 1); var d = new Vector2(Mathf.Abs(q.x), Mathf.Abs(q.y)) - Vector2.one * (1 - r); return Vector2.Max(d, Vector2.zero).magnitude + Mathf.Min(Mathf.Max(d.x, d.y), 0) - r; }
+                case 2: return q.magnitude - 1;
+                case 3: { int n = Mathf.Max(3, sides); float sec = Mathf.PI * 2 / n, a = Mathf.Atan2(q.x, q.y) + Mathf.PI / n; float k = Mathf.Cos(Mathf.Floor(0.5f + a / sec) * sec - a) * q.magnitude; return k - Mathf.Cos(Mathf.PI / n); }
+                case 4: return (Mathf.Abs(q.x) + Mathf.Abs(q.y) - 1) * 0.7071f;
+                case 5:
+                {
+                    int n = Mathf.Max(3, points); float sec = Mathf.PI * 2 / n, a = Mathf.Repeat(Mathf.Atan2(q.x, q.y) + sec * 0.5f, sec) - sec * 0.5f; float t = Mathf.Abs(a);
+                    var p0 = new Vector2(1, 0); var p1 = new Vector2(Mathf.Cos(sec * 0.5f), Mathf.Sin(sec * 0.5f)) * inner; var dir = new Vector2(Mathf.Cos(t), Mathf.Sin(t)); var e = p1 - p0;
+                    float den = dir.x * e.y - dir.y * e.x; float rr = Mathf.Abs(den) < 1e-6f ? 1 : (p0.x * e.y - p0.y * e.x) / den; return (q.magnitude - rr) * 0.6f;
+                }
+                case 6:
+                {
+                    var p = new Vector2(Mathf.Abs(q.x) * 0.62f, (q.y + 1) * 0.55f); float d;
+                    if (p.y + p.x > 1) d = (p - new Vector2(0.25f, 0.75f)).magnitude - Mathf.Sqrt(2) / 4;
+                    else { var m = p - 0.5f * Mathf.Max(p.x + p.y, 0) * Vector2.one; d = Mathf.Sqrt(Mathf.Min((p - new Vector2(0, 1)).sqrMagnitude, m.sqrMagnitude)) * Mathf.Sign(p.x - p.y); }
+                    return d / 0.55f;
+                }
+                default:
+                {
+                    if (m_Mask == null) return -1; var c = m_Mask.Sample((q.x * 0.5f + 0.5f) * m_Mask.w, (q.y * 0.5f + 0.5f) * m_Mask.h); bool hasAlpha = maskTex && GraphicsFormatHasAlpha(maskTex);
+                    float v = hasAlpha ? c.a : FxOps.Lum(c); if (Mathf.Abs(q.x) > 1 || Mathf.Abs(q.y) > 1) v = 0; return (0.5f - v) * 0.1f;
+                }
+            }
+        }
+        static bool GraphicsFormatHasAlpha(Texture2D t) { try { return UnityEngine.Experimental.Rendering.GraphicsFormatUtility.HasAlphaChannel(t.graphicsFormat); } catch { return true; } }
+
+        public override Pixels Run(Pixels p, TextureRun run)
+        {
+            if (shape == 7 && m_Mask == null) Prepare();
+            var a = Area(p.w, p.h); int ow = cut ? a.width : p.w, oh = cut ? a.height : p.h, ox = cut ? a.x : 0, oy = cut ? a.y : 0; var o = new Pixels(ow, oh, p.srgb);
+            float px = 2f / Mathf.Max(1, Mathf.Min(a.width, a.height)), fw = Mathf.Max(px, feather * 2), ol = outline * 2;
+            TextureOps.Rows(oh, y =>
+            {
+                for (int x = 0; x < ow; x++)
+                {
+                    int sx = x + ox, sy = y + oy; var c = p.c[sy * p.w + sx];
+                    var q = new Vector2(((sx + 0.5f) - a.x) / a.width * 2 - 1, ((sy + 0.5f) - a.y) / a.height * 2 - 1);
+                    float d = Dist(q); float inside = Mathf.Clamp01(0.5f - d / fw);
+                    if (ol > 0) { float band = Mathf.Clamp01(0.5f - (-(d + ol)) / Mathf.Max(px, fw * 0.5f)); c = Color.Lerp(c, new Color(outlineColour.r, outlineColour.g, outlineColour.b, 1), band * outlineColour.a); }
+                    var res = Color.Lerp(fill, c, inside); res.a = Mathf.Lerp(fill.a, c.a, inside); o.c[y * ow + x] = res;
+                }
+            });
+            return o;
+        }
+    }
 }
