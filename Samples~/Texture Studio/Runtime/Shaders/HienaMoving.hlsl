@@ -6,7 +6,7 @@ sampler2D _BaseMap, _DetailMap, _FlowMap, _EmissionMap, _UpMap, _HighMap, _LowMa
 float4 _UpMap_ST, _HighMap_ST, _LowMap_ST, _UpColor, _HighColor, _LowColor;
 float _UseUp, _UseHigh, _UseLow, _UpAmount, _HighY, _LowY, _LayerBlend, _LayerNoise, _LayerNoiseSize, _UpOnlyAbove, _UpFromY;
 float4 _Flag; float _FlagShade;
-float4 _TurnSlide, _TurnPivot, _FillEdgeColor, _FillEmpty; float _Turn, _TurnSpeed, _TurnScale, _Fill, _FillMode, _FillSoft, _FillBackwards;
+float4 _TurnSlide, _TurnPivot, _FillEdgeColor, _FillEmpty; float _TurnRepeat, _Turn, _TurnSpeed, _TurnScale, _Fill, _FillMode, _FillSoft, _FillBackwards;
 sampler2D _PingMap; float4 _RadarColor, _PingColor; float _RadarSpeed, _RadarTrail, _RadarLine, _PingFade;
 float4 _BaseMap_ST, _DetailMap_ST, _BaseColor, _Scroll, _Grid, _EmissionColor, _DissolveEdgeColor, _HoloColor, _Wind, _Waves, _RimColor, _Wobble;
 float _Cutoff, _DetailMix, _FPS, _FlipBlend, _FlowSpeed, _FlowStrength, _PulseSpeed, _PulseMin, _Dissolve, _DissolveScale, _DissolveEdge, _DissolveLoop, _HoloLines, _HoloSpeed, _HoloFlicker, _RimPower, _ToonSteps, _HueSpeed, _Surface;
@@ -44,10 +44,11 @@ float3 HmBend(float3 p, float t)
 // the colour (and alpha) at a spot: every texture effect
 float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float fresnel, out float3 glow)
 {
-    float2 uv = uv0 * _BaseMap_ST.xy + _BaseMap_ST.zw; glow = 0;
+    float2 uv = uv0 * _BaseMap_ST.xy + _BaseMap_ST.zw; glow = 0; float turnKeep = 1;
     #if defined(_TURN)
         { // turn round a point (by a progress value and/or spinning), grow or shrink, slide
             float a = (_Turn + t * _TurnSpeed) * 6.28318; float cs = cos(a), sn = sin(a); float2 q = uv - _TurnPivot.xy; q = float2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) / max(0.001, _TurnScale); uv = q + _TurnPivot.xy - _TurnSlide.xy;
+            if (_TurnRepeat < 0.5) { float2 e = min(uv, 1 - uv); turnKeep = saturate(min(e.x, e.y) * 400 + 0.5); } // outside the picture after turning: empty
         }
     #endif
     #if defined(_WOBBLE)
@@ -71,7 +72,7 @@ float4 HmColour(float2 uv0, float t, float3 worldPos, float3 worldNormal, float 
     #if defined(_SCROLL)
         float4 d = tex2D(_DetailMap, uv0 * _DetailMap_ST.xy + _DetailMap_ST.zw + _Scroll.zw * t); c.rgb = lerp(c.rgb, c.rgb * d.rgb * 2, _DetailMix * d.a);
     #endif
-    c *= _BaseColor;
+    c *= _BaseColor; c *= turnKeep;
     #if defined(_RADAR)
         {
             // a line turning round the middle with a fading trail; blips light up as it passes and fade after

@@ -71,6 +71,7 @@ Shader "HienaDev/Moving"
         _TurnScale ("Size", Float) = 1
         _TurnSlide ("Slide (x, y)", Vector) = (0, 0, 0, 0)
         _TurnPivot ("Turn round (u, v)", Vector) = (0.5, 0.5, 0, 0)
+        [Toggle] _TurnRepeat ("Repeat outside", Float) = 0
         [Toggle(_FILL)] _UseFill ("Fill (progress bar)", Float) = 0
         _Fill ("Filled", Range(0, 1)) = 0.6
         _FillMode ("How (0 left to right, 1 bottom to top, 2 round like a clock, 3 from the middle out)", Float) = 0

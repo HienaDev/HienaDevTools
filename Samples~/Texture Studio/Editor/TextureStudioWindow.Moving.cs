@@ -268,6 +268,7 @@ namespace HienaDev.DevTools
                     case "_DISSOLVE": Sl(m, "_Dissolve", "Dissolved", 0, 1); Sl(m, "_DissolveScale", "Size", 1, 40); Sl(m, "_DissolveEdge", "Edge", 0, 0.3f); Col(m, "_DissolveEdgeColor", "Edge colour", true); Sl(m, "_DissolveLoop", "By itself (speed)", 0, 5); break;
                     case "_HOLO": Col(m, "_HoloColor", "Colour", true); Sl(m, "_HoloLines", "Lines", 1, 200); Sl(m, "_HoloSpeed", "Line speed", -5, 5); Sl(m, "_HoloFlicker", "Flicker", 0, 1); break;
                     case "_TURN":
+                        { bool rep = m.GetFloat("_TurnRepeat") > 0.5f; bool nr = EditorGUILayout.Toggle(new GUIContent("Repeat outside", "Off: the corners that come into view when it turns are empty. On: the texture repeats there"), rep); if (nr != rep) m.SetFloat("_TurnRepeat", nr ? 1 : 0); }
                         Sl(m, "_Turn", "Turned", 0, 1); Sl(m, "_TurnSpeed", "Spin by itself", -3, 3); Sl(m, "_TurnScale", "Size", 0.1f, 4); V2(m, "_TurnSlide", "Slide", 0, 1, -1, 1); V2(m, "_TurnPivot", "Turn round", 0, 1, 0, 1); break;
                     case "_FILL":
                         Sl(m, "_Fill", "Filled", 0, 1); { int fm = Mathf.RoundToInt(m.GetFloat("_FillMode")); int nf = GUILayout.Toolbar(fm, new[] { "\u2192", "\u2191", "Clock", "Out" }, EditorStyles.miniButton); if (nf != fm) m.SetFloat("_FillMode", nf); }
@@ -299,7 +300,7 @@ namespace HienaDev.DevTools
                 EditorGUI.indentLevel--;
             }
             GUILayout.Space(6); GUILayout.Label("SAVE", m_Head); m_ShName = EditorGUILayout.TextField("Name", m_ShName);
-            var old = GUI.backgroundColor; GUI.backgroundColor = Accent; if (GUILayout.Button(new GUIContent("Save the material", "In Assets/Textures/Moving: drag it onto anything. In the Scene view, turn on Always Refresh to see it move"), GUILayout.Height(28))) { MovFolder("Assets/Textures/Moving"); var mm = new Material(m) { hideFlags = HideFlags.None }; ApplyTextures(mm); mm.SetFloat("_HmUseTime", 0); AssetDatabase.CreateAsset(mm, AssetDatabase.GenerateUniqueAssetPath("Assets/Textures/Moving/" + TextureShelf.Clean(m_ShName) + ".mat")); AssetDatabase.SaveAssets(); EditorGUIUtility.PingObject(mm); } GUI.backgroundColor = old;
+            var old = GUI.backgroundColor; GUI.backgroundColor = Accent; if (GUILayout.Button(new GUIContent("Save the material", "In Assets/Textures/Moving, with the texture you see (saved next to it if it's the one you're editing): drag it onto anything. In the Scene view, turn on Always Refresh to see it move"), GUILayout.Height(28))) SaveShaderMaterial(m); GUI.backgroundColor = old;
             GUILayout.BeginHorizontal(); if (GUILayout.Button(new GUIContent("Save only the texture", "Bakes what you see into a PNG (no material): no lights, at this moment of the animation. In Assets/Textures/Moving"), GUILayout.Height(22))) SaveShaderTexture(m);
             m_ShBakeSize = EditorGUILayout.IntPopup(m_ShBakeSize, new[] { "256", "512", "1024", "2048" }, new[] { 256, 512, 1024, 2048 }, GUILayout.Width(60)); GUILayout.EndHorizontal();
             GUILayout.Label("In the Scene view, switch on Always Refresh (the effects menu at the top) to see materials move while you're not playing.", m_Hint);
@@ -308,7 +309,7 @@ namespace HienaDev.DevTools
         /// <summary>Bakes the shader's look (flat on a square, no lights, at this moment) into a PNG. Rendered over black and over white to get the see-through parts right.</summary>
         void SaveShaderTexture(Material m)
         {
-            string dir = "Assets/Textures/Moving"; MovFolder(dir); int size = Mathf.Clamp(m_ShBakeSize, 64, 4096); var bake = new Material(m) { hideFlags = HideFlags.HideAndDontSave }; ApplyTextures(bake);
+            string dir = "Assets/Textures/Moving"; MovFolder(dir); int size = Mathf.Clamp(m_ShBakeSize, 64, 4096); var bake = new Material(m) { hideFlags = HideFlags.HideAndDontSave }; ApplyTextures(bake); var fullTex = FullBase(bake, out bool fullTemp); if (fullTex) { bake.SetTexture("_BaseMap", fullTex); if (!m_ShSecond) bake.SetTexture("_DetailMap", fullTex); }
             foreach (var k in new[] { "_WIND", "_WAVES", "_WOBBLE", "_BILLBOARD" }) Fx(bake, k, false); Fx(bake, "_UNLIT", true); bake.SetFloat("_HmUseTime", 1); bake.SetFloat("_HmTime", (float)EditorApplication.timeSinceStartup);
             var quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx"); var pru = new PreviewRenderUtility();
             try
@@ -328,7 +329,7 @@ namespace HienaDev.DevTools
                 var name = TextureShelf.Clean(m_ShName); if (name.Length == 0) name = "Shader"; var tex = Pixels.SaveAt(o, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + ".png"), null, false, false, any);
                 EditorGUIUtility.PingObject(tex); ShowNotification(new GUIContent("Saved " + tex.name + ".png in " + dir));
             }
-            finally { pru.Cleanup(); DestroyImmediate(bake); }
+            finally { pru.Cleanup(); DestroyImmediate(bake); if (fullTemp && fullTex) DestroyImmediate(fullTex); }
         }
         static Mesh s_FlagMesh;
         /// <summary>A flat cloth: 1 wide, 0.66 tall, facing the camera like a Quad, with enough vertices to ripple.</summary>
@@ -351,6 +352,32 @@ namespace HienaDev.DevTools
         void Col(Material m, string p, string label, bool hdr) { var c = EditorGUILayout.ColorField(new GUIContent(label), m.GetColor(p), true, true, hdr); m.SetColor(p, c); }
         void V1(Material m, string p, string label, int i, float lo, float hi) { var v = m.GetVector(p); v[i] = EditorGUILayout.Slider(label, v[i], lo, hi); m.SetVector(p, v); }
         void V2(Material m, string p, string label, int i, int j, float lo, float hi, bool whole = false) { var v = m.GetVector(p); EditorGUILayout.BeginHorizontal(); EditorGUILayout.PrefixLabel(label); float a = EditorGUILayout.FloatField(v[i]), b = EditorGUILayout.FloatField(v[j]); EditorGUILayout.EndHorizontal(); a = Mathf.Clamp(whole ? Mathf.Round(a) : a, lo, hi); b = Mathf.Clamp(whole ? Mathf.Round(b) : b, lo, hi); v[i] = a; v[j] = b; m.SetVector(p, v); }
+        /// <summary>Saves the material, and the texture it shows when that texture only exists in this window (the one being edited,
+        /// or a flipbook not saved yet): it goes next to the material as "name texture.png" at full size.</summary>
+        void SaveShaderMaterial(Material m)
+        {
+            const string dir = "Assets/Textures/Moving"; MovFolder(dir); var name = TextureShelf.Clean(m_ShName); if (name.Length == 0) name = "My moving material";
+            var mm = new Material(m) { hideFlags = HideFlags.None }; ApplyTextures(mm); mm.SetFloat("_HmUseTime", 0);
+            try
+            {
+                EditorUtility.DisplayProgressBar("Texture Studio", "Saving " + name + "...", 0.3f); var full = FullBase(mm, out bool temp);
+                if (full && temp) { var px = Pixels.Read(full); DestroyImmediate(full); full = Pixels.SaveAt(px, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + " texture.png"), m_Source, false, false, px.c.Any(c => c.a < 0.99f)); }
+                if (full) { mm.SetTexture("_BaseMap", full); if (!m_ShSecond) mm.SetTexture("_DetailMap", full); }
+                foreach (var p in mm.GetTexturePropertyNames()) { var t = mm.GetTexture(p); if (t && !AssetDatabase.Contains(t)) mm.SetTexture(p, null); } // nothing that only lives in this window
+                AssetDatabase.CreateAsset(mm, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + ".mat")); AssetDatabase.SaveAssets(); EditorGUIUtility.PingObject(mm); ShowNotification(new GUIContent("Saved " + name + (full && temp ? " and its texture" : "")));
+            }
+            finally { EditorUtility.ClearProgressBar(); }
+        }
+        /// <summary>The material's main texture at full size: the asset itself, or (temp = true) a new texture made from the
+        /// edited picture or the flipbook (the previews in this window are smaller).</summary>
+        Texture2D FullBase(Material mm, out bool temp)
+        {
+            temp = false; var b = mm.GetTexture("_BaseMap") as Texture2D; if (!b || AssetDatabase.Contains(b)) return b;
+            Pixels px = null;
+            if (mm.IsKeywordEnabled("_FLIPBOOK") && !m_ShBase && b == m_FlipSheetTex) px = TextureMoving.Sheet(m_Flip.Copy(), m_Flip.size, m_SmallAfter);
+            else { var src = Source(); if (src != null) { px = src.Copy(); foreach (var s in m_Steps.Where(s => s.on)) { s.Prepare(); px = TextureBands.Run(s, px, TextureRun.Final, m_Bands); } } }
+            if (px == null) return null; temp = true; var t = px.ToTexture(); t.hideFlags = HideFlags.HideAndDontSave; t.wrapMode = TextureWrapMode.Repeat; return t;
+        }
         void ApplyTextures(Material m)
         {
             Texture b = m_ShBase ? m_ShBase : m.IsKeywordEnabled("_FLIPBOOK") && m_FlipSheetTex ? (Texture)m_FlipSheetTex : m_After; if (b) m.SetTexture("_BaseMap", b);
