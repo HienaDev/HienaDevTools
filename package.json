@@ -1,6 +1,6 @@
 {
   "name": "com.hienadev.devtools",
-  "version": "1.35.0",
+  "version": "1.37.0",
   "displayName": "HienaDev Dev Tools",
   "description": "Editor tools for every project: Build All (Windows + Web builds in one click, zipped, with a build report and itch.io publishing), Perf Doctor (a plain-language profiler), Audio Trimmer (cut, fade and loop sounds), Game view screenshots and an Itch Page Kit (cover, screenshots, banner, GIF maker) a Web Size Tester, a Play toolbar, scene switcher, jam timer, Hierarchy notes/TODO and icons, folder colours, Find References, Bulk Rename, a Changelog, Missing Scripts, selection history and Favourites.",
   "unity": "6000.0",
@@ -13,7 +13,9 @@
     "profiler",
     "audio",
     "screenshot",
-    "tools"
+    "tools",
+    "shader",
+    "noise"
   ],
   "dependencies": {},
   "samples": [
@@ -36,6 +38,16 @@
       "displayName": "Mesh Kit",
       "description": "Fix models without Blender: decimate (like Blender's Decimate) and LODs, pivot, size and turning, normals, clean up, mirror, UVs, join and split, colliders, OBJ/FBX export, and PSX tools (triangle budget, light baked into vertex colours). Tools > Mesh Kit once imported.",
       "path": "Samples~/Mesh Kit"
+    },
+    {
+      "displayName": "Face Painter",
+      "description": "Paint a model with your own pictures: click faces of the model and place each one over a part of a picture (move, size, turn), keep good spots to use again, then bake one texture for the model (with new UVs when its own can't hold it) and a material. Random: shuffle pictures and places, paint every face, bake variations. Tools > Face Painter once imported.",
+      "path": "Samples~/Face Painter"
+    },
+    {
+      "displayName": "Noise Library",
+      "description": "37 procedural noise nodes for Shader Graph under HienaDev > Noise (no textures): white, value, Perlin, simplex, Voronoi and smooth Voronoi, FBM, ridged, billow, domain warp, curl, flow and caustics (animated), marble, wood, hex cells, bricks, spots, ripples, stars, dither, an FBM normal map, and seamless tiling Perlin, FBM and Voronoi, in 2D and 3D with a Seed. Plus 9 tool nodes under HienaDev > Tools that other engines have built in (no-tile texture sampling, height blend, slope, height and sphere masks, colour ramps, a tile sampler, depth fade) and 26 shape nodes under HienaDev > Shapes for building 2D shapes: circle, box, polygon, star, ring, cross, heart, segment, Bezier curve, arc / pie, triangle, ellipse, moon; combine, join (smooth, chamfer, stairs), grow / hollow / rings, morph, glow, bevel to normal, crisp masks; grid and radial repeat, mirror, transform and twist UVs. Plus 17 utility nodes (linear step, remap clamped, bias / gain, levels, cheap contrast, luminance, panner, rotator, pixelate, world-scale UV, bounds UVW, matcap UV, flow map sample, camera distance fade, rim light, billboard, simple wind) and 2 lighting nodes (main light with shadows, toon lighting) for Unlit graphs. An example scene with 36 ready Shader Graphs (fog, lava, water, terrain, dissolve, marble, wood, cracked mud, bricks, hex shield, night sky, rain puddle, PSX dither fade, clouds, wobble, hologram, no-tile ground, snowy rock, snow line, sunset ramp, toon sky, SDF badge, SDF signs, pebble path, shoreline foam, proximity reveal, gear, cooldown ring, embossed emblem, radar HUD, kaleidoscope, toon character, windy grass, billboard sparkles, conveyor and fan, retro pixel lava), a Tools & Shapes gallery with every node working on its own, a gallery of every noise, and HienaNoise.hlsl for your own shaders. Tools > HienaDev > Noise Library.",
+      "path": "Samples~/Noise Library"
     }
   ]
 }
